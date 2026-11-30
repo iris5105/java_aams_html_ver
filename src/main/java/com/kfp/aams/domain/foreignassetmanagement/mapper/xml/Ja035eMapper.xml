@@ -1,0 +1,326 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.kfp.aams.domain.foreignassetmanagement.mapper.Ja035eMapper">
+
+    <!-- 1. 해외주식 권리 등록 목록 조회 (d_ja035e.srd) -->
+    <select id="selectList" resultType="com.kfp.aams.domain.foreignassetmanagement.dto.Ja035eDto">
+        SELECT yg.CORP_GR
+             , TO_CHAR(yg.TR_YMD, 'YYYY-MM-DD')    AS tr_ymd
+             , yg.TR_CD
+             , yg.TR_SEQ
+             , yg.FUND_CD
+             , yg.TRUSTEE
+             , yg.JM_CD                            AS yj_cd
+             , yg.CURRENCY
+             , TO_CHAR(yg.HWAKJ_YMD, 'YYYY-MM-DD') AS hwakj_ymd
+             , yg.HWAKJ_JUSU
+             , yg.HWAKJ_PER
+             , yg.JUSU
+             , yg.AEK
+             , yg.TAX_AEK
+             , yg.WON_AEK
+             , yg.WON_TAX_AEK
+             , mm.TAX_PER
+             , yg.GYULJE_AEK
+             , yg.WON_GYULJE_AEK
+             , yg.PYUNGA_JOIN
+             , yg.ORG_WON_AEK
+             , yg.ORG_WON_TAX_AEK
+             , f_fund_nm(yg.CORP_GR, yg.FUND_CD)   AS xx_fund_cd
+             , f_jm_nm(yg.CORP_GR, yg.JM_CD)       AS xx_yj_cd
+             , 1                                   AS p_visible
+             , CASE WHEN yg.END_YMD IS NULL
+                    THEN 0
+                    ELSE 255
+               END                                 AS record_color
+             , yg.BS_TYPE
+             , yg.ORG_PYUNGA_JOIN
+          FROM SYT0YG yg
+             , SYX2MM mm
+         WHERE yg.CORP_GR = #{corpGr}
+           AND yg.TR_YMD  = TO_DATE(REPLACE(#{ymd}, '-', ''), 'YYYYMMDD')
+           AND yg.TR_CD   = #{trCd}
+           AND yg.JM_CD   LIKE #{yjCd}
+           AND mm.CORP_GR = yg.CORP_GR
+           AND mm.TRUSTEE = yg.TRUSTEE
+         ORDER BY yg.JM_CD ASC
+                , yg.FUND_CD ASC
+                , yg.TRUSTEE ASC
+    </select>
+
+    <!-- 2. G92 분할비율 목록 조회 (d_ja035e_g92.srd) -->
+    <select id="selectG92List" resultType="com.kfp.aams.domain.foreignassetmanagement.dto.Ja035eDto">
+        SELECT yg.CORP_GR
+             , TO_CHAR(yg.TR_YMD, 'YYYY-MM-DD')    AS tr_ymd
+             , yg.TR_CD
+             , yg.TR_SEQ
+             , yg.FUND_CD
+             , yg.TRUSTEE
+             , yg.JM_CD                            AS yj_cd
+             , yg.CURRENCY
+             , yg.BS_TYPE
+             , yg.PYUNGA_JOIN
+             , TO_CHAR(yg.HWAKJ_YMD, 'YYYY-MM-DD') AS hwakj_ymd
+             , yg.HWAKJ_PER
+             , f_jm_nm(yg.CORP_GR, yg.JM_CD)       AS xx_yj_cd
+             , 1                                   AS p_visible
+             , CASE WHEN yg.END_YMD IS NULL
+                    THEN 0
+                    ELSE 255
+               END                                 AS record_color
+          FROM SYT0YG yg
+         WHERE yg.CORP_GR = #{corpGr}
+           AND yg.TR_YMD  = TO_DATE(REPLACE(#{ymd}, '-', ''), 'YYYYMMDD')
+           AND yg.TR_CD   = #{trCd}
+           AND yg.JM_CD   LIKE #{yjCd}
+         ORDER BY yg.JM_CD ASC
+                , yg.FUND_CD ASC
+                , yg.TRUSTEE ASC
+    </select>
+
+    <!-- 3. SYM0YZ 보유잔고 자동생성용 조회 (w_ja035e.srw retrieveend / itemchanged) -->
+    <select id="selectAutoPopulateFromSym0yz" resultType="com.kfp.aams.domain.foreignassetmanagement.dto.Ja035eDto">
+        SELECT t1.FUND_CD
+             , t3.FUND_NM                                       AS xx_fund_cd
+             , t1.TRUSTEE
+             , t1.JM_CD                                         AS yj_cd
+             , t2.JM_NM                                         AS xx_yj_cd
+             , t1.CURRENCY
+             , t1.TR_BFIL_JUSU + NVL(t1.RIGHT_JUSU, 0)          AS hwakj_jusu
+             , mm.TAX_PER
+          FROM SYM0YZ t1
+             , SYM0YA t2
+             , SZM0IA t3
+             , SYX2MM mm
+         WHERE t1.CORP_GR  = #{corpGr}
+           AND t1.YMD      = TO_DATE(REPLACE(#{ymd}, '-', ''), 'YYYYMMDD')
+           AND t1.JM_CD    = #{jmCd}
+           <if test="excludeFundCd != null and excludeFundCd != ''">
+           AND t1.FUND_CD  != #{excludeFundCd}
+           </if>
+           AND t2.CORP_GR  = t1.CORP_GR
+           AND t2.JM_CD    = t1.JM_CD
+           <if test="currency != null and currency != ''">
+           AND t2.CURRENCY = #{currency}
+           </if>
+           AND t2.JASAN_GB = '1'
+           AND t3.CORP_GR  = t1.CORP_GR
+           AND t3.FUND_CD  = t1.FUND_CD
+           AND mm.CORP_GR  = t1.CORP_GR
+           AND mm.TRUSTEE  = t1.TRUSTEE
+         ORDER BY t1.JM_CD ASC
+                , t1.FUND_CD ASC
+    </select>
+
+    <!-- 4. 권리락 처리현황 팝업 목록 조회 (d_ja035e_code.srd) -->
+    <select id="selectCodeList" resultType="com.kfp.aams.domain.foreignassetmanagement.dto.Ja035eCodeDto">
+        SELECT yg.CORP_GR
+             , TO_CHAR(yg.TR_YMD, 'YYYY-MM-DD')    AS tr_ymd
+             , yg.TR_CD
+             , yg.FUND_CD
+             , ia.FUND_NM
+             , yg.TRUSTEE
+             , yg.JM_CD
+             , ya.JM_NM
+             , yg.CURRENCY
+             , TO_CHAR(yg.HWAKJ_YMD, 'YYYY-MM-DD') AS hwakj_ymd
+             , yg.HWAKJ_JUSU
+             , yg.HWAKJ_PER
+             , yg.JUSU
+             , yg.AEK
+             , yg.TAX_AEK
+             , yg.WON_AEK
+             , yg.WON_TAX_AEK
+             , yg.UPD_USER
+             , yg.END_TR_CD
+             , TO_CHAR(yg.END_YMD, 'YYYY-MM-DD')   AS end_ymd
+             , mm.TAX_PER
+             , yg.GYULJE_AEK
+             , yg.WON_GYULJE_AEK
+             , yg.GROSS_UP_AEK
+             , yg.PYUNGA_JOIN
+          FROM SYT0YG yg
+             , SZM0IA ia
+             , SYM0YA ya
+             , SYX2MM mm
+         WHERE yg.CORP_GR   = #{corpGr}
+           AND yg.TR_YMD    &gt;= ADD_MONTHS(TO_DATE(REPLACE(#{ymd}, '-', ''), 'YYYYMMDD'), -9)
+           AND yg.TR_YMD    &lt; TO_DATE(REPLACE(#{ymd}, '-', ''), 'YYYYMMDD')
+           AND yg.TR_CD     IN (#{trCd}, CASE #{trCd} WHEN 'G31' THEN 'G32'
+                                                      WHEN 'G35' THEN 'G36'
+                                                      WHEN 'G32' THEN 'G31'
+                                                      WHEN 'G36' THEN 'G35'
+                                         END)
+           AND yg.END_TR_CD IS NULL
+           AND ia.CORP_GR   = yg.CORP_GR
+           AND ia.FUND_CD   = yg.FUND_CD
+           AND ya.CORP_GR   = yg.CORP_GR
+           AND ya.JM_CD     = yg.JM_CD
+           AND mm.CORP_GR   = yg.CORP_GR
+           AND mm.TRUSTEE   = yg.TRUSTEE
+         ORDER BY yg.TR_YMD DESC
+                , yg.FUND_CD ASC
+    </select>
+
+    <!-- 5. 달력 하이라이트 일자 조회 (w_ja035e.srw dw_c::ue_getdate) -->
+    <select id="selectHighlightDates" resultType="java.lang.String">
+        SELECT DISTINCT TO_CHAR(t1.TR_YMD, 'YYYY-MM-DD') AS ymd
+          FROM SYT0YG t1
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.TR_CD   IN (SELECT ta.TR_CD
+                                FROM SZX1PT ta
+                               WHERE ta.OBJ_ID IN ('W_JA035E', 'W_SJA035E'))
+         ORDER BY ymd
+    </select>
+
+    <!-- 6. 과거 영업일 선택 시 해당 일자 거래코드 필터용 목록 조회 (w_ja035e.srw dw_c::itemchanged) -->
+    <select id="selectPastTrCds" resultType="java.lang.String">
+        SELECT DISTINCT t1.TR_CD
+          FROM SYT0YG t1
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.TR_YMD  = TO_DATE(REPLACE(#{ymd}, '-', ''), 'YYYYMMDD')
+           AND t1.TR_CD   IN (SELECT ta.TR_CD
+                                FROM SZX1PT ta
+                               WHERE ta.OBJ_ID = 'W_JA035E')
+         ORDER BY t1.TR_CD
+    </select>
+
+    <!-- 7. 해외보관처별 법인세율 조회 -->
+    <select id="selectTaxPer" resultType="java.math.BigDecimal">
+        SELECT TAX_PER
+          FROM SYX2MM
+         WHERE CORP_GR = #{corpGr}
+           AND TRUSTEE = #{trustee}
+         FETCH FIRST 1 ROWS ONLY
+    </select>
+
+    <!-- 8. 평가연결키(PYUNGA_JOIN) 채번 -->
+    <select id="selectNextPyungaJoin" resultType="java.lang.String">
+        SELECT TO_CHAR(TO_DATE(REPLACE(#{ymd}, '-', ''), 'YYYYMMDD'), 'YYYYMMDD') || '-' || JOIN_SEQ.NEXTVAL
+          FROM DUAL
+    </select>
+
+    <!-- 9. 일련번호 최대값 조회 -->
+    <select id="selectMaxTrSeq" resultType="java.lang.Long">
+        SELECT NVL(MAX(TR_SEQ), 0)
+          FROM SYT0YG
+         WHERE CORP_GR = #{corpGr}
+           AND TR_YMD  = TO_DATE(REPLACE(#{ymd}, '-', ''), 'YYYYMMDD')
+           AND TR_CD   = #{trCd}
+    </select>
+
+    <!-- 10. SYT0YG 등록 -->
+    <insert id="insertSyt0yg">
+        INSERT INTO SYT0YG (
+               CORP_GR
+             , TR_YMD
+             , TR_CD
+             , TR_SEQ
+             , FUND_CD
+             , TRUSTEE
+             , JM_CD
+             , CURRENCY
+             , HWAKJ_YMD
+             , HWAKJ_JUSU
+             , HWAKJ_PER
+             , JUSU
+             , AEK
+             , TAX_AEK
+             , WON_AEK
+             , WON_TAX_AEK
+             , GYULJE_AEK
+             , WON_GYULJE_AEK
+             , PYUNGA_JOIN
+             , ORG_WON_AEK
+             , ORG_WON_TAX_AEK
+             , BS_TYPE
+             , ORG_PYUNGA_JOIN
+        ) VALUES (
+               #{corpGr, jdbcType=VARCHAR}
+             , TO_DATE(REPLACE(#{trYmd, jdbcType=VARCHAR}, '-', ''), 'YYYYMMDD')
+             , #{trCd, jdbcType=VARCHAR}
+             , #{trSeq, jdbcType=NUMERIC}
+             , #{fundCd, jdbcType=VARCHAR}
+             , #{trustee, jdbcType=VARCHAR}
+             , #{yjCd, jdbcType=VARCHAR}
+             , #{currency, jdbcType=VARCHAR}
+             , CASE WHEN #{hwakjYmd, jdbcType=VARCHAR} IS NOT NULL AND #{hwakjYmd, jdbcType=VARCHAR} != ''
+                    THEN TO_DATE(REPLACE(#{hwakjYmd, jdbcType=VARCHAR}, '-', ''), 'YYYYMMDD')
+                    ELSE NULL
+               END
+             , #{hwakjJusu, jdbcType=NUMERIC}
+             , #{hwakjPer, jdbcType=NUMERIC}
+             , #{jusu, jdbcType=NUMERIC}
+             , #{aek, jdbcType=NUMERIC}
+             , #{taxAek, jdbcType=NUMERIC}
+             , #{wonAek, jdbcType=NUMERIC}
+             , #{wonTaxAek, jdbcType=NUMERIC}
+             , #{gyuljeAek, jdbcType=NUMERIC}
+             , #{wonGyuljeAek, jdbcType=NUMERIC}
+             , #{pyungaJoin, jdbcType=VARCHAR}
+             , #{orgWonAek, jdbcType=NUMERIC}
+             , #{orgWonTaxAek, jdbcType=NUMERIC}
+             , NVL(#{bsType, jdbcType=NUMERIC}, 0)
+             , #{orgPyungaJoin, jdbcType=VARCHAR}
+        )
+    </insert>
+
+    <!-- 11. SYT0YG 수정 -->
+    <update id="updateSyt0yg">
+        UPDATE SYT0YG
+           SET FUND_CD         = #{fundCd, jdbcType=VARCHAR}
+             , TRUSTEE         = #{trustee, jdbcType=VARCHAR}
+             , JM_CD           = #{yjCd, jdbcType=VARCHAR}
+             , CURRENCY        = #{currency, jdbcType=VARCHAR}
+             , HWAKJ_YMD       = CASE WHEN #{hwakjYmd, jdbcType=VARCHAR} IS NOT NULL AND #{hwakjYmd, jdbcType=VARCHAR} != ''
+                                      THEN TO_DATE(REPLACE(#{hwakjYmd, jdbcType=VARCHAR}, '-', ''), 'YYYYMMDD')
+                                      ELSE NULL
+                                 END
+             , HWAKJ_JUSU      = #{hwakjJusu, jdbcType=NUMERIC}
+             , HWAKJ_PER       = #{hwakjPer, jdbcType=NUMERIC}
+             , JUSU            = #{jusu, jdbcType=NUMERIC}
+             , AEK             = #{aek, jdbcType=NUMERIC}
+             , TAX_AEK         = #{taxAek, jdbcType=NUMERIC}
+             , WON_AEK         = #{wonAek, jdbcType=NUMERIC}
+             , WON_TAX_AEK     = #{wonTaxAek, jdbcType=NUMERIC}
+             , GYULJE_AEK      = #{gyuljeAek, jdbcType=NUMERIC}
+             , WON_GYULJE_AEK  = #{wonGyuljeAek, jdbcType=NUMERIC}
+             , ORG_WON_AEK     = #{orgWonAek, jdbcType=NUMERIC}
+             , ORG_WON_TAX_AEK = #{orgWonTaxAek, jdbcType=NUMERIC}
+             , BS_TYPE         = NVL(#{bsType, jdbcType=NUMERIC}, 0)
+             , ORG_PYUNGA_JOIN = #{orgPyungaJoin, jdbcType=VARCHAR}
+         WHERE CORP_GR     = #{corpGr, jdbcType=VARCHAR}
+           AND TR_YMD      = TO_DATE(REPLACE(#{trYmd, jdbcType=VARCHAR}, '-', ''), 'YYYYMMDD')
+           AND TR_CD       = #{trCd, jdbcType=VARCHAR}
+           AND TR_SEQ      = #{trSeq, jdbcType=NUMERIC}
+           AND PYUNGA_JOIN = #{pyungaJoin, jdbcType=VARCHAR}
+    </update>
+
+    <!-- 12. SYT0YG 삭제 -->
+    <delete id="deleteSyt0yg">
+        DELETE FROM SYT0YG
+         WHERE CORP_GR     = #{corpGr, jdbcType=VARCHAR}
+           AND TR_YMD      = TO_DATE(REPLACE(#{trYmd, jdbcType=VARCHAR}, '-', ''), 'YYYYMMDD')
+           AND TR_CD       = #{trCd, jdbcType=VARCHAR}
+           AND TR_SEQ      = #{trSeq, jdbcType=NUMERIC}
+           AND PYUNGA_JOIN = #{pyungaJoin, jdbcType=VARCHAR}
+    </delete>
+
+    <!-- 13. G32/G36 저장 완료 후 END_TR_CD / END_YMD 업데이트 (w_ja035e.srw dw_list::updateend) -->
+    <update id="updateEndInfo">
+        UPDATE SYT0YG
+           SET END_TR_CD = #{trCd, jdbcType=VARCHAR}
+             , END_YMD   = TO_DATE(REPLACE(#{trYmd, jdbcType=VARCHAR}, '-', ''), 'YYYYMMDD')
+         WHERE CORP_GR   = #{corpGr, jdbcType=VARCHAR}
+           AND TR_YMD    = TO_DATE(REPLACE(#{trYmd, jdbcType=VARCHAR}, '-', ''), 'YYYYMMDD')
+           AND TR_CD     = #{trCd, jdbcType=VARCHAR}
+           AND TR_SEQ    = #{trSeq, jdbcType=NUMERIC}
+           AND FUND_CD   = #{fundCd, jdbcType=VARCHAR}
+           AND JM_CD     = #{yjCd, jdbcType=VARCHAR}
+           AND BS_TYPE   = NVL(#{bsType, jdbcType=NUMERIC}, 0)
+           AND TRUSTEE   = #{trustee, jdbcType=VARCHAR}
+           AND HWAKJ_YMD = TO_DATE(REPLACE(#{hwakjYmd, jdbcType=VARCHAR}, '-', ''), 'YYYYMMDD')
+    </update>
+
+</mapper>

@@ -1,0 +1,1584 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<!--
+    W_JA036: 외화 채권 종목등록 (wt_listshare + dw_1 구간이자)
+    DataWindow:
+      - dw_c: visible=false, enabled=false
+      - dw_list: d_ja0361 (SYM0YA, JASAN_GB='2')
+      - dw_1: d_syj0ig (SYJ0IG 구간이자)
+      - dw_master: d_ja0362 (단건 상세 폼)
+      - eb_direct_retrieve = true
+-->
+<div class="view-container layout-split ja036-container layout-mobile-stack-container"
+     th:fragment="ja036View"
+     th:data-work-date="${workDate}"
+     data-nation-cd="US"
+     style="position: relative; display: flex; flex-direction: column; height: 100%; width: 100%; overflow: hidden;">
+
+    <style>
+        .ja036-container .ja036-split-body {
+            flex: 1 1 auto;
+            min-height: 0;
+            height: 100%;
+        }
+        .ja036-container .ja036-top-split {
+            height: 100%;
+            min-height: 0;
+        }
+        .ja036-container .pane-top,
+        .ja036-container .pane-bottom,
+        .ja036-container .pane-left,
+        .ja036-container .pane-right {
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+        }
+        .ja036-container .pane-top > .pane-body,
+        .ja036-container .pane-bottom > .pane-body,
+        .ja036-container .pane-left > .pane-body,
+        .ja036-container .pane-right > .pane-body {
+            flex: 1 1 auto;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+        }
+        .ja036-container .grid-table-wrapper {
+            flex: 1 1 auto;
+            min-height: 0;
+            height: 100%;
+        }
+        .ja036-container .ja036-form-wrap {
+            padding: 10px 14px;
+            overflow-y: auto;
+            height: 100%;
+            box-sizing: border-box;
+        }
+        .ja036-container .ja036-form-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(180px, 1fr));
+            gap: 7px 14px;
+            align-items: center;
+        }
+        .ja036-container .ja036-field {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 0;
+        }
+        .ja036-container .ja036-field.span-2 {
+            grid-column: span 2;
+        }
+        .ja036-container .ja036-field label {
+            flex: 0 0 98px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #334155;
+            text-align: right;
+            white-space: nowrap;
+        }
+        .ja036-container .ja036-field input,
+        .ja036-container .ja036-field select,
+        .ja036-container .ja036-field .dddw-select-custom {
+            flex: 1 1 auto;
+            min-width: 0;
+        }
+        .ja036-container .ja036-field input,
+        .ja036-container .ja036-field select {
+            height: 28px;
+            padding: 2px 8px;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            font-size: 12px;
+            background: #ffffff;
+            color: #1e293b;
+            box-sizing: border-box;
+        }
+        .ja036-container .ja036-field input[readonly],
+        .ja036-container .ja036-field input:disabled,
+        .ja036-container .ja036-field select:disabled {
+            background: #f1f5f9;
+            color: #64748b;
+            cursor: not-allowed;
+        }
+        .ja036-container .ja036-field .dddw-select-custom .dddw-select-btn {
+            width: 100%;
+            height: 28px;
+            font-size: 12px;
+        }
+        .ja036-container .ja036-field .dddw-select-custom.disabled .dddw-select-btn {
+            background: #f1f5f9;
+            color: #64748b;
+            cursor: not-allowed;
+        }
+        .ja036-container .ja036-field input.text-right {
+            text-align: right;
+        }
+        .ja036-container .ja036-addon-wrap {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            flex: 1 1 auto;
+            min-width: 0;
+        }
+        .ja036-container .ja036-sub-actions {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .ja036-container .btn-grid-nav:disabled,
+        .ja036-container .t-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+            pointer-events: none;
+        }
+        .ja036-container .tabulator-row.ja036-days-calc-2 {
+            background-color: #fef3c7 !important;
+        }
+        @media (max-width: 1280px) {
+            .ja036-container .ja036-form-grid {
+                grid-template-columns: repeat(2, minmax(180px, 1fr));
+            }
+        }
+        @media (max-width: 876px) {
+            .ja036-container .pane-bottom,
+            .ja036-container .split-gutter-v {
+                display: none !important;
+            }
+            .ja036-container .pane-top {
+                flex: none !important;
+                height: auto !important;
+                overflow: visible !important;
+            }
+            .ja036-container .ja036-top-split > .pane-left,
+            .ja036-container .ja036-top-split > .pane-right {
+                flex: 0 0 290px !important;
+                height: 290px !important;
+                min-height: 290px !important;
+                width: 100% !important;
+            }
+            .ja036-container .ja036-form-grid {
+                grid-template-columns: 1fr;
+            }
+            .ja036-container .ja036-field.span-2 {
+                grid-column: span 1;
+            }
+            .ja036-container .ja036-field label {
+                flex: 0 0 94px;
+                text-align: left;
+            }
+        }
+        .ja036-mobile-modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            background: rgba(15, 23, 42, 0.5);
+            align-items: center;
+            justify-content: center;
+            padding: 12px;
+        }
+        .ja036-mobile-modal.open {
+            display: flex;
+        }
+        .ja036-mobile-modal-dialog {
+            width: 100%;
+            max-width: 540px;
+            max-height: 90vh;
+            background: #ffffff;
+            border-radius: 8px;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .ja036-mobile-modal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px 14px;
+            background: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
+            font-size: 14px;
+            font-weight: 700;
+            color: #1e293b;
+        }
+        .ja036-mobile-modal-body {
+            flex: 1 1 auto;
+            overflow-y: auto;
+            padding: 12px;
+        }
+        .ja036-mobile-modal-footer {
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+            padding: 10px 14px;
+            border-top: 1px solid #e2e8f0;
+            background: #f8fafc;
+        }
+    </style>
+
+    <!-- 로딩 오버레이 -->
+    <div id="ja036LoadingOverlay" class="view-loading-overlay d-none" aria-live="polite" aria-busy="true">
+        <div class="view-loading-card">
+            <div class="view-loading-spinner">
+                <i class="fa-solid fa-circle-notch fa-spin"></i>
+            </div>
+            <div class="view-loading-title">데이터 로딩 중</div>
+            <div id="ja036LoadingDesc" class="view-loading-desc">
+                외화채권 종목 데이터를 불러오고 있습니다...
+            </div>
+            <div class="view-loading-sub">
+                잠시만 기다려 주세요.
+            </div>
+        </div>
+    </div>
+
+    <div class="view-toolbar" style="position: relative; z-index: 2;">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+            <button type="button" class="t-btn btn-action" id="btnJa036GenerateGugan" title="구간이자 생성 (SR_SYJ0IG)">
+                <i class="fa-solid fa-gears"></i> 구간이자생성
+            </button>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <div class="layout-split-v split-body ja036-split-body layout-mobile-stack" data-split-key="W_JA036" data-default-ratio="52:48">
+        <!-- 상단: 좌측 채권 목록 + 우측 구간이자 -->
+        <div class="split-pane pane-top">
+            <div class="layout-split-h ja036-top-split layout-mobile-stack" data-split-key="W_JA036_TOP" data-default-ratio="55:45">
+                <div class="split-pane pane-left">
+                    <div class="pane-header">
+                        <span class="pane-title">외화채권 종목 목록</span>
+                    </div>
+                    <div class="pane-body">
+                        <div class="grid-table-wrapper">
+                            <div id="gridJa036Master" class="tabulator-aams-grid"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="split-gutter-h" title="크기 조절"></div>
+
+                <div class="split-pane pane-right">
+                    <div class="pane-header" style="justify-content: space-between; gap: 8px;">
+                        <span class="pane-title">이자구간 내역 (SYJ0IG)</span>
+                        <div class="ja036-sub-actions">
+                            <div th:replace="~{fragments/grid/detail_nav :: detailNav(targetGrid='#gridJa036Gugan', fileName='이자구간내역', buttons='0011111001')}"></div>
+                        </div>
+                    </div>
+                    <div class="pane-body">
+                        <div class="grid-table-wrapper">
+                            <div id="gridJa036Gugan" class="tabulator-aams-grid"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="split-gutter-v" title="크기 조절"></div>
+
+        <!-- 하단: 종목 상세 폼 (d_ja0362) -->
+        <div class="split-pane pane-bottom">
+            <div class="pane-header">
+                <span class="pane-title">종목 상세 정보</span>
+            </div>
+            <div class="pane-body" id="ja036DesktopHost">
+                <div class="ja036-form-wrap" id="ja036FormWrap">
+                    <form class="ja036-form-grid" id="ja036Form" onsubmit="return false;">
+                        <div class="ja036-field">
+                            <label for="ja036_balhNation">국가코드</label>
+                            <select id="ja036_balhNation" data-field="balhNation"></select>
+                        </div>
+                        <div class="ja036-field">
+                            <label for="ja036_jmCd">종목코드</label>
+                            <input type="text" id="ja036_jmCd" data-field="jmCd" maxlength="12" autocomplete="off">
+                        </div>
+                        <div class="ja036-field span-2">
+                            <label for="ja036_jmNm">종목명</label>
+                            <input type="text" id="ja036_jmNm" data-field="jmNm" maxlength="200" autocomplete="off">
+                        </div>
+
+                        <div class="ja036-field">
+                            <label for="ja036_seqNo">발행순번</label>
+                            <input type="number" step="1" id="ja036_seqNo" data-field="seqNo" class="text-right" autocomplete="off">
+                        </div>
+                        <div class="ja036-field">
+                            <label for="ja036_currency">통화코드</label>
+                            <select id="ja036_currency" data-field="currency"></select>
+                        </div>
+                        <div class="ja036-field">
+                            <label for="ja036_ijaPer">표면이율(%)</label>
+                            <input type="number" step="any" id="ja036_ijaPer" data-field="ijaPer" class="text-right" autocomplete="off">
+                        </div>
+                        <div class="ja036-field">
+                            <label for="ja036_ijaDcf">계산일수</label>
+                            <select id="ja036_ijaDcf" data-field="ijaDcf"></select>
+                        </div>
+
+                        <div class="ja036-field">
+                            <label for="ja036_sjGb">분류</label>
+                            <select id="ja036_sjGb" data-field="sjGb"></select>
+                        </div>
+                        <div class="ja036-field">
+                            <label for="ja036_balhYmd">발행일자</label>
+                            <div class="ja036-addon-wrap">
+                                <input type="text" id="ja036_balhYmd" data-field="balhYmd" placeholder="YYYY-MM-DD" maxlength="10" autocomplete="off">
+                                <button type="button" class="btn-grid-addon btn-calendar" data-cal-for="balhYmd" title="발행일자 선택">
+                                    <i class="fa-regular fa-calendar"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="ja036-field">
+                            <label for="ja036_yyIjaHoisu">년지급횟수</label>
+                            <select id="ja036_yyIjaHoisu" data-field="yyIjaHoisu"></select>
+                        </div>
+                        <div class="ja036-field">
+                            <label for="ja036_jasan">자산(Note)</label>
+                            <select id="ja036_jasan" data-field="jasan"></select>
+                        </div>
+
+                        <div class="ja036-field">
+                            <label for="ja036_sanghwYmd">만기일자</label>
+                            <div class="ja036-addon-wrap">
+                                <input type="text" id="ja036_sanghwYmd" data-field="sanghwYmd" placeholder="YYYY-MM-DD" maxlength="10" autocomplete="off">
+                                <button type="button" class="btn-grid-addon btn-calendar" data-cal-for="sanghwYmd" title="만기일자 선택">
+                                    <i class="fa-regular fa-calendar"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="ja036-field">
+                            <label for="ja036_ijaJigubGb">이자지급유형</label>
+                            <select id="ja036_ijaJigubGb" data-field="ijaJigubGb"></select>
+                        </div>
+                        <div class="ja036-field">
+                            <label for="ja036_isinCd">ISIN코드</label>
+                            <input type="text" id="ja036_isinCd" data-field="isinCd" maxlength="12" autocomplete="off">
+                        </div>
+                        <div class="ja036-field">
+                            <label for="ja036_jasanAttr">자산분류</label>
+                            <select id="ja036_jasanAttr" data-field="jasanAttr"></select>
+                        </div>
+
+                        <div class="ja036-field">
+                            <label for="ja036_sangjYmd">상장일자</label>
+                            <div class="ja036-addon-wrap">
+                                <input type="text" id="ja036_sangjYmd" data-field="sangjYmd" placeholder="YYYY-MM-DD" maxlength="10" autocomplete="off">
+                                <button type="button" class="btn-grid-addon btn-calendar" data-cal-for="sangjYmd" title="상장일자 선택">
+                                    <i class="fa-regular fa-calendar"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="ja036-field">
+                            <label for="ja036_daysCalcGb">이자일수산정법</label>
+                            <select id="ja036_daysCalcGb" data-field="daysCalcGb"></select>
+                        </div>
+                        <div class="ja036-field">
+                            <label for="ja036_sedol">SEDOL</label>
+                            <input type="text" id="ja036_sedol" data-field="sedol" maxlength="20" autocomplete="off">
+                        </div>
+                        <div class="ja036-field">
+                            <label for="ja036_sigaAgent">시가평가주체</label>
+                            <select id="ja036_sigaAgent" data-field="sigaAgent"></select>
+                        </div>
+
+                        <div class="ja036-field">
+                            <label for="ja036_aekm">단위액면</label>
+                            <input type="number" step="any" id="ja036_aekm" data-field="aekm" class="text-right" autocomplete="off">
+                        </div>
+                        <div class="ja036-field">
+                            <label for="ja036_ijaBdc">휴일선수령</label>
+                            <select id="ja036_ijaBdc" data-field="ijaBdc"></select>
+                        </div>
+                        <div class="ja036-field">
+                            <label for="ja036_blbgTckr">블룸버그</label>
+                            <input type="text" id="ja036_blbgTckr" data-field="blbgTckr" maxlength="20" autocomplete="off">
+                        </div>
+                        <div class="ja036-field">
+                            <label for="ja036_fen0055">FX보고코드</label>
+                            <select id="ja036_fen0055" data-field="fen0055"></select>
+                        </div>
+
+                        <div class="ja036-field">
+                            <label for="ja036_sangjJusu">총발행수량</label>
+                            <input type="number" step="1" id="ja036_sangjJusu" data-field="sangjJusu" class="text-right" autocomplete="off">
+                        </div>
+                        <div class="ja036-field">
+                            <label for="ja036_fstIjaYmd">첫이자지급일</label>
+                            <div class="ja036-addon-wrap">
+                                <input type="text" id="ja036_fstIjaYmd" data-field="fstIjaYmd" placeholder="YYYY-MM-DD" maxlength="10" autocomplete="off">
+                                <button type="button" class="btn-grid-addon btn-calendar" data-cal-for="fstIjaYmd" title="첫이자지급일 선택">
+                                    <i class="fa-regular fa-calendar"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="ja036-field">
+                            <label for="ja036_balhNm">FX발행처</label>
+                            <input type="text" id="ja036_balhNm" data-field="balhNm" maxlength="80" autocomplete="off">
+                        </div>
+                        <div class="ja036-field">
+                            <label for="ja036_taxPer">현지세율(%)</label>
+                            <input type="number" step="any" id="ja036_taxPer" data-field="taxPer" class="text-right" autocomplete="off">
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 모바일 상세 편집 모달 -->
+    <div class="ja036-mobile-modal" id="ja036MobileModal" role="dialog" aria-modal="true" aria-label="외화채권 종목 상세">
+        <div class="ja036-mobile-modal-dialog">
+            <div class="ja036-mobile-modal-header">
+                <span>외화채권 종목 상세</span>
+                <button type="button" class="t-btn" id="ja036MobileCloseBtn" title="닫기">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div class="ja036-mobile-modal-body" id="ja036MobileModalBody"></div>
+            <div class="ja036-mobile-modal-footer">
+                <button type="button" class="t-btn" id="ja036MobileRefreshBtn">
+                    <i class="fa-solid fa-rotate-right"></i> 새로고침
+                </button>
+                <button type="button" class="t-btn btn-primary" id="ja036MobileSaveBtn">
+                    <i class="fa-solid fa-floppy-disk"></i> 저장
+                </button>
+                <button type="button" class="t-btn" id="ja036MobileOkBtn">닫기</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    (function () {
+        const script = document.currentScript;
+        const pane = script && (script.closest('.tab-pane') || script.closest('.view-container'));
+        if (!pane) return;
+
+        const viewEl = pane.classList.contains('ja036-container')
+            ? pane
+            : pane.querySelector('.ja036-container');
+        if (!viewEl) return;
+
+        const api = '/api/foreignassetmanagement/ja036';
+        const workDate = viewEl.dataset.workDate || '';
+        const desktopHost = viewEl.querySelector('#ja036DesktopHost');
+        const formWrap = viewEl.querySelector('#ja036FormWrap');
+        const formEl = viewEl.querySelector('#ja036Form');
+        const mobileModal = viewEl.querySelector('#ja036MobileModal');
+        const mobileModalBody = viewEl.querySelector('#ja036MobileModalBody');
+        const loadingOverlay = viewEl.querySelector('#ja036LoadingOverlay');
+        const loadingDesc = viewEl.querySelector('#ja036LoadingDesc');
+
+        let initialized = false;
+        let masterGrid = null;
+        let guganGrid = null;
+        let selectedMasterRow = null;
+        let selectedGuganRow = null;
+        let lastLoadedGuganKey = null;
+        let deletedMasterRows = [];
+        let deletedGuganRows = [];
+        let hasSucceededSearch = false;
+        let syncingForm = false;
+
+        // DDDW 저장소
+        let dddw = {
+            nationList: [], currencyList: [], sjGbList: [], ijaBdcList: [],
+            ijaDcfList: [], ijaJigubGbList: [], jasanAttrList: [], fen0055List: [],
+            daysCalcGbList: [], sigaAgentList: [], jasanList: [],
+            yyIjaHoisuList: [
+                { code: '1', name: '1회' },
+                { code: '2', name: '2회' },
+                { code: '4', name: '4회' },
+                { code: '12', name: '12회' }
+            ],
+            nationMap: {}, currencyMap: {}, sjGbMap: {}, ijaBdcMap: {},
+            ijaDcfMap: {}, ijaJigubGbMap: {}, jasanAttrMap: {}, fen0055Map: {},
+            daysCalcGbMap: {}, sigaAgentMap: {}, jasanMap: {},
+            yyIjaHoisuMap: { '1': '1회', '2': '2회', '4': '4회', '12': '12회' }
+        };
+
+        function getCorpGr() {
+            return typeof resolveCorpGr === 'function' ? resolveCorpGr(pane) : '';
+        }
+
+        function isMobileView() {
+            return window.innerWidth <= 876;
+        }
+
+        function setLoading(show, message) {
+            if (!loadingOverlay) return;
+            if (show) {
+                if (loadingDesc && message) loadingDesc.textContent = message;
+                loadingOverlay.classList.remove('d-none');
+            } else {
+                loadingOverlay.classList.add('d-none');
+            }
+        }
+
+        function hasManagePermission() {
+            const saveBtn = pane.querySelector('.view-toolbar [data-action="save"], .view-toolbar .btn-save');
+            if (saveBtn && saveBtn.dataset.permDenied === 'true') return false;
+            return true;
+        }
+
+        function updateSubgridButtonState() {
+            const masterCount = masterGrid ? masterGrid.getRows().length : 0;
+            const hasMaster = masterCount > 0;
+            const canManage = hasMaster && hasManagePermission();
+
+            const navGroup = viewEl.querySelector('.grid-nav-group');
+            if (navGroup) {
+                navGroup.querySelectorAll('.nav-excel, .nav-first, .nav-prev, .nav-next, .nav-last').forEach(function (btn) {
+                    btn.disabled = !hasMaster;
+                });
+                navGroup.querySelectorAll('.nav-add, .nav-copy, .nav-delete').forEach(function (btn) {
+                    btn.disabled = !canManage;
+                });
+            }
+
+            const genBtnEl = viewEl.querySelector('#btnJa036GenerateGugan');
+            if (genBtnEl) genBtnEl.disabled = !canManage;
+        }
+
+        function updateToolbarState() {
+            if (window.ButtonRole && typeof window.ButtonRole.setSearchState === 'function') {
+                window.ButtonRole.setSearchState(pane, hasSucceededSearch);
+            }
+            updateSubgridButtonState();
+        }
+
+        function formatNum(val, decimals) {
+            if (val === null || val === undefined || val === '') return '';
+            const num = Number(val);
+            if (!Number.isFinite(num)) return '';
+            if (typeof window.formatNumber === 'function') {
+                return window.formatNumber(num, decimals);
+            }
+            return num.toLocaleString('ko-KR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+        }
+
+        async function fetchDddwList(dddwId, seq, addWhere) {
+            try {
+                const corpGr = getCorpGr();
+                let list = [];
+                if (typeof window.f_dddwctl === 'function') {
+                    list = await window.f_dddwctl(dddwId, corpGr, '', seq, addWhere || '');
+                } else {
+                    const params = new URLSearchParams({ dddwId: dddwId, seq: String(seq) });
+                    if (corpGr) params.set('corpGr', corpGr);
+                    if (addWhere) params.set('addWhere', addWhere);
+                    const res = await fetch('/api/common/dddw?' + params.toString(), { credentials: 'same-origin' });
+                    if (!res.ok) return [];
+                    list = await res.json();
+                }
+                if (!Array.isArray(list)) return [];
+                return list.map(function (item) {
+                    const rawCode = item.code != null ? item.code : (item.cd != null ? item.cd : (item.SEBU_CD != null ? item.SEBU_CD : ''));
+                    const code = String(rawCode).trim();
+                    const rawName = item.name != null ? item.name : (item.dscr != null ? item.dscr : (item.SEBU_CD_NM != null ? item.SEBU_CD_NM : code));
+                    const name = String(rawName).trim() || code;
+                    return { code: code, name: name };
+                });
+            } catch (_e) {
+                return [];
+            }
+        }
+
+        function toOptionMap(list) {
+            const map = {};
+            list.forEach(function (item) {
+                if (item.code !== '') map[item.code] = item.name;
+            });
+            return map;
+        }
+
+        function syncDddwSelectDisplay(selectEl, value) {
+            if (!selectEl) return;
+            const strVal = value != null ? String(value).trim() : '';
+            selectEl.value = strVal;
+            const wrapper = selectEl.nextElementSibling;
+            if (!wrapper || !wrapper.classList.contains('dddw-select-custom')) return;
+
+            const labelEl = wrapper.querySelector('.dddw-select-label');
+            const items = wrapper.querySelectorAll('.tabulator-edit-list-item');
+            let matchedName = strVal;
+            items.forEach(function (it) {
+                const itVal = it.dataset.value != null ? String(it.dataset.value).trim() : '';
+                if (itVal === strVal) {
+                    it.classList.add('active');
+                    matchedName = it.dataset.name != null ? it.dataset.name : strVal;
+                } else {
+                    it.classList.remove('active');
+                }
+            });
+            if (labelEl) labelEl.textContent = matchedName;
+        }
+
+        function setFieldSelectValue(selector, value) {
+            const sel = formEl.querySelector(selector);
+            if (sel) syncDddwSelectDisplay(sel, value);
+        }
+
+        function populateDddwSelect(selectEl, list, includeEmpty) {
+            if (!selectEl) return;
+            const prev = selectEl.value != null ? String(selectEl.value).trim() : '';
+            const fullList = includeEmpty ? [{ code: '', name: '' }].concat(list || []) : (list || []).slice();
+
+            if (window.f_dddwctl && typeof window.f_dddwctl.get2ColItemFormatter === 'function') {
+                window.f_dddwctl.get2ColItemFormatter(selectEl, fullList, {
+                    defaultVal: prev,
+                    codeTitle: '코드',
+                    nameTitle: '명칭'
+                });
+                syncDddwSelectDisplay(selectEl, prev);
+                return;
+            }
+            selectEl.innerHTML = '';
+            fullList.forEach(function (item) {
+                const opt = document.createElement('option');
+                opt.value = item.code;
+                opt.textContent = item.name;
+                selectEl.appendChild(opt);
+            });
+            selectEl.value = prev;
+        }
+
+        async function loadAllDddws() {
+            const res = await Promise.all([
+                fetchDddwList('nation_cd', 1, ''),
+                fetchDddwList('currency', 1, ''),
+                fetchDddwList('sj_gubun', 2, ''),
+                fetchDddwList('ija_bdc', 1, ''),
+                fetchDddwList('ija_dcf', 1, ''),
+                fetchDddwList('ija_jigub_gb', 1, "sebu_cd in ('1','4','7','Z')"),
+                fetchDddwList('jasan_attr', 1, "substr(sebu_cd,1,1) IN ('1','2')"),
+                fetchDddwList('fen0055', 1, "regexp_like(sebu_cd,'^[78]')"),
+                fetchDddwList('days_calc_gb', 1, ''),
+                fetchDddwList('siga_agent', 1, ''),
+                fetchDddwList('jasan', 1, "sebu_cd='ZZ0'")
+            ]);
+
+            dddw.nationList = res[0];
+            dddw.currencyList = res[1];
+            dddw.sjGbList = res[2];
+            dddw.ijaBdcList = res[3];
+            dddw.ijaDcfList = res[4];
+            dddw.ijaJigubGbList = res[5];
+            dddw.jasanAttrList = res[6];
+            dddw.fen0055List = res[7];
+            dddw.daysCalcGbList = res[8];
+            dddw.sigaAgentList = res[9];
+            dddw.jasanList = [{ code: '', name: '입력없음' }].concat(res[10]);
+
+            dddw.nationMap = toOptionMap(dddw.nationList);
+            dddw.currencyMap = toOptionMap(dddw.currencyList);
+            dddw.sjGbMap = toOptionMap(dddw.sjGbList);
+            dddw.ijaBdcMap = toOptionMap(dddw.ijaBdcList);
+            dddw.ijaDcfMap = toOptionMap(dddw.ijaDcfList);
+            dddw.ijaJigubGbMap = toOptionMap(dddw.ijaJigubGbList);
+            dddw.jasanAttrMap = toOptionMap(dddw.jasanAttrList);
+            dddw.fen0055Map = toOptionMap(dddw.fen0055List);
+            dddw.daysCalcGbMap = toOptionMap(dddw.daysCalcGbList);
+            dddw.sigaAgentMap = toOptionMap(dddw.sigaAgentList);
+            dddw.jasanMap = toOptionMap(dddw.jasanList);
+
+            populateDddwSelect(formEl.querySelector('#ja036_balhNation'), dddw.nationList, true);
+            populateDddwSelect(formEl.querySelector('#ja036_currency'), dddw.currencyList, true);
+            populateDddwSelect(formEl.querySelector('#ja036_sjGb'), dddw.sjGbList, true);
+            populateDddwSelect(formEl.querySelector('#ja036_ijaBdc'), dddw.ijaBdcList, true);
+            populateDddwSelect(formEl.querySelector('#ja036_ijaDcf'), dddw.ijaDcfList, true);
+            populateDddwSelect(formEl.querySelector('#ja036_ijaJigubGb'), dddw.ijaJigubGbList, true);
+            populateDddwSelect(formEl.querySelector('#ja036_jasanAttr'), dddw.jasanAttrList, true);
+            populateDddwSelect(formEl.querySelector('#ja036_fen0055'), dddw.fen0055List, true);
+            populateDddwSelect(formEl.querySelector('#ja036_daysCalcGb'), dddw.daysCalcGbList, true);
+            populateDddwSelect(formEl.querySelector('#ja036_sigaAgent'), dddw.sigaAgentList, true);
+            populateDddwSelect(formEl.querySelector('#ja036_jasan'), dddw.jasanList, false);
+            populateDddwSelect(formEl.querySelector('#ja036_yyIjaHoisu'), dddw.yyIjaHoisuList, false);
+        }
+
+        function mapFormatter(getMapFn) {
+            return function (cell) {
+                const v = cell.getValue();
+                if (v === null || v === undefined || v === '') return '';
+                const key = String(v).trim();
+                const m = getMapFn();
+                return (m && m[key]) || key;
+            };
+        }
+
+        function applyFormProtect(rowData) {
+            const isNew = Boolean(rowData && rowData.isNew);
+            const hasRow = Boolean(rowData);
+            const protectedFields = ['balhNation', 'jmCd', 'jmNm', 'seqNo', 'currency'];
+
+            formEl.querySelectorAll('input, select').forEach(function (el) {
+                const field = el.dataset.field;
+                if (!hasRow) {
+                    el.disabled = true;
+                } else if (protectedFields.indexOf(field) >= 0) {
+                    el.disabled = !isNew;
+                } else {
+                    el.disabled = false;
+                }
+                if (el.tagName === 'SELECT') {
+                    const wrapper = el.nextElementSibling;
+                    if (wrapper && wrapper.classList.contains('dddw-select-custom')) {
+                        wrapper.classList.toggle('disabled', el.disabled);
+                        const btn = wrapper.querySelector('.dddw-select-btn');
+                        if (btn) btn.disabled = el.disabled;
+                    }
+                }
+            });
+
+            formEl.querySelectorAll('.btn-grid-addon').forEach(function (btn) {
+                btn.disabled = !hasRow;
+            });
+        }
+
+        function bindFormFromRow(row) {
+            syncingForm = true;
+            try {
+                selectedMasterRow = row || null;
+                const data = row ? row.getData() : null;
+                if (!data) {
+                    formEl.reset();
+                    formEl.querySelectorAll('select').forEach(function (sel) {
+                        syncDddwSelectDisplay(sel, '');
+                    });
+                    applyFormProtect(null);
+                    return;
+                }
+                formEl.querySelectorAll('[data-field]').forEach(function (el) {
+                    const field = el.dataset.field;
+                    if (el.tagName === 'SELECT') {
+                        syncDddwSelectDisplay(el, data[field] != null ? String(data[field]) : '');
+                    } else {
+                        el.value = data[field] != null ? String(data[field]) : '';
+                    }
+                });
+                applyFormProtect(data);
+            } finally {
+                syncingForm = false;
+            }
+        }
+
+        function pushFieldToMasterRow(field, value) {
+            if (!selectedMasterRow) return;
+            const data = selectedMasterRow.getData();
+            const patch = {};
+            patch[field] = value;
+            if (!data.isNew) {
+                patch.isUpdated = true;
+                patch.rowStatus = 'U';
+            }
+            selectedMasterRow.update(patch);
+        }
+
+        async function handleMasterFieldChange(field, value) {
+            if (!selectedMasterRow || syncingForm) return;
+            pushFieldToMasterRow(field, value);
+
+            if (field === 'balhNation' && value) {
+                try {
+                    const res = await fetch(api + '/nation-currency?nationCd=' + encodeURIComponent(value), {
+                        credentials: 'same-origin'
+                    });
+                    if (res.ok) {
+                        const info = await res.json();
+                        if (info.currency) {
+                            pushFieldToMasterRow('currency', info.currency);
+                            setFieldSelectValue('#ja036_currency', info.currency);
+                        }
+                    }
+                } catch (_e) { /* ignore */ }
+            }
+        }
+
+        function bindFormEvents() {
+            formEl.querySelectorAll('[data-field]').forEach(function (el) {
+                const field = el.dataset.field;
+                el.addEventListener('change', function () {
+                    handleMasterFieldChange(field, el.value);
+                });
+                if (el.tagName === 'INPUT') {
+                    el.addEventListener('input', function () {
+                        if (!selectedMasterRow || syncingForm) return;
+                        pushFieldToMasterRow(field, el.value);
+                    });
+                }
+            });
+
+            formEl.querySelectorAll('[data-cal-for]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    if (!selectedMasterRow) return;
+                    const field = btn.dataset.calFor;
+                    const inputEl = formEl.querySelector('[data-field="' + field + '"]');
+                    if (inputEl && window.AamsCalendar && typeof window.AamsCalendar.open === 'function') {
+                        window.AamsCalendar.open(inputEl, {
+                            nationCd: 'US',
+                            initialDate: inputEl.value || '',
+                            onSelect: function (formatted) {
+                                inputEl.value = formatted;
+                                handleMasterFieldChange(field, formatted);
+                            }
+                        });
+                    }
+                });
+            });
+        }
+
+        function openMobileModal(row) {
+            if (!mobileModal || !mobileModalBody || !formWrap) return;
+            bindFormFromRow(row);
+            if (formWrap.parentNode !== mobileModalBody) {
+                mobileModalBody.appendChild(formWrap);
+            }
+            mobileModal.classList.add('open');
+        }
+
+        function closeMobileModal() {
+            if (!mobileModal || !desktopHost || !formWrap) return;
+            mobileModal.classList.remove('open');
+            if (formWrap.parentNode !== desktopHost) {
+                desktopHost.appendChild(formWrap);
+            }
+        }
+
+        async function fetchDaysApi(bfYmd, afYmd, daysCalcGb, ijaDcf) {
+            if (!bfYmd || !afYmd) return 0;
+            const qs = new URLSearchParams({
+                bfYmd: bfYmd,
+                afYmd: afYmd,
+                daysCalcGb: daysCalcGb || '1'
+            });
+            if (ijaDcf) qs.set('ijaDcf', ijaDcf);
+            const res = await fetch(api + '/calc-days?' + qs.toString(), { credentials: 'same-origin' });
+            if (!res.ok) return 0;
+            const json = await res.json();
+            return json.days != null ? Number(json.days) : 0;
+        }
+
+        function addDaysStr(ymdStr, deltaDays) {
+            const digits = String(ymdStr || '').replace(/[^0-9]/g, '');
+            if (digits.length < 8) return ymdStr;
+            const d = new Date(Number(digits.substring(0, 4)), Number(digits.substring(4, 6)) - 1, Number(digits.substring(6, 8)));
+            d.setDate(d.getDate() + deltaDays);
+            const y = d.getFullYear();
+            const m = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return y + '-' + m + '-' + day;
+        }
+
+        function addMonthsStr(ymdStr, months) {
+            const digits = String(ymdStr || '').replace(/[^0-9]/g, '');
+            if (digits.length < 8) return ymdStr;
+            const y = Number(digits.substring(0, 4));
+            const m = Number(digits.substring(4, 6)) - 1;
+            const day = Number(digits.substring(6, 8));
+            const d = new Date(y, m + months, day);
+            return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        }
+
+        function buildGrids() {
+            const masterEl = viewEl.querySelector('#gridJa036Master');
+            const guganEl = viewEl.querySelector('#gridJa036Gugan');
+
+            if (masterEl && typeof Tabulator !== 'undefined') {
+                masterGrid = new Tabulator(masterEl, {
+                    layout: 'fitDataFill',
+                    height: '100%',
+                    selectableRows: 1,
+                    dataLoader: false,
+                    placeholder: '조회된 외화채권 종목이 없습니다.',
+                    rowFormatter: function (row) {
+                        const d = row.getData();
+                        if (d && String(d.daysCalcGb || '') === '2') {
+                            row.getElement().classList.add('ja036-days-calc-2');
+                        }
+                    },
+                    columns: [
+                        { title: 'No.', formatter: 'rownum', width: 52, hozAlign: 'center', headerSort: false, frozen: true },
+                        { title: '국가코드', field: 'balhNation', width: 90, hozAlign: 'center', formatter: mapFormatter(function () { return dddw.nationMap; }) },
+                        { title: '종목코드', field: 'jmCd', width: 120, hozAlign: 'center', frozen: true },
+                        { title: '종목명', field: 'jmNm', width: 210, hozAlign: 'left' },
+                        { title: '순번', field: 'seqNo', width: 60, hozAlign: 'center' },
+                        { title: '통화코드', field: 'currency', width: 78, hozAlign: 'center' },
+                        { title: '표면이율', field: 'ijaPer', width: 82, hozAlign: 'right', formatter: function (c) { return formatNum(c.getValue(), 4); } },
+                        { title: '이자선수령', field: 'ijaBdc', width: 95, hozAlign: 'center', formatter: mapFormatter(function () { return dddw.ijaBdcMap; }) },
+                        { title: '계산일수', field: 'ijaDcf', width: 90, hozAlign: 'center', formatter: mapFormatter(function () { return dddw.ijaDcfMap; }) },
+                        { title: '단위액면', field: 'aekm', width: 100, hozAlign: 'right', formatter: function (c) { return formatNum(c.getValue(), 0); } },
+                        { title: '총발행수량', field: 'sangjJusu', width: 105, hozAlign: 'right', formatter: function (c) { return formatNum(c.getValue(), 0); } },
+                        { title: '블룸버그코드', field: 'blbgTckr', width: 115, hozAlign: 'left' },
+                        { title: 'ISIN 코드', field: 'isinCd', width: 120, hozAlign: 'center' },
+                        { title: '발행일', field: 'balhYmd', width: 98, hozAlign: 'center' },
+                        { title: '만기일', field: 'sanghwYmd', width: 98, hozAlign: 'center' },
+                        { title: '상장일', field: 'sangjYmd', width: 98, hozAlign: 'center' },
+                        { title: '연이자지급횟수', field: 'yyIjaHoisu', width: 100, hozAlign: 'center', formatter: mapFormatter(function () { return dddw.yyIjaHoisuMap; }) },
+                        { title: '이자지급유형', field: 'ijaJigubGb', width: 105, hozAlign: 'center', formatter: mapFormatter(function () { return dddw.ijaJigubGbMap; }) },
+                        { title: '이자계산일산정', field: 'daysCalcGb', width: 105, hozAlign: 'center', formatter: mapFormatter(function () { return dddw.daysCalcGbMap; }) },
+                        { title: '시가평가주체', field: 'sigaAgent', width: 105, hozAlign: 'center', formatter: mapFormatter(function () { return dddw.sigaAgentMap; }) },
+                        { title: '분류', field: 'sjGb', width: 110, hozAlign: 'center', formatter: mapFormatter(function () { return dddw.sjGbMap; }) },
+                        { title: 'FX보고코드', field: 'fen0055', width: 115, hozAlign: 'left', formatter: mapFormatter(function () { return dddw.fen0055Map; }) },
+                        { title: 'FX발행처', field: 'balhNm', width: 160, hozAlign: 'left' },
+                        { title: '자산분류', field: 'jasanAttr', width: 125, hozAlign: 'left', formatter: mapFormatter(function () { return dddw.jasanAttrMap; }) },
+                        { title: '첫이자지급일', field: 'fstIjaYmd', width: 98, hozAlign: 'center' },
+                        { title: '현지세율(%)', field: 'taxPer', width: 90, hozAlign: 'right', formatter: function (c) { return formatNum(c.getValue(), 2); } },
+                        { title: 'Sedol', field: 'sedol', width: 105, hozAlign: 'left' }
+                    ]
+                });
+
+                masterGrid.on('rowClick', function (e, row) {
+                    row.select();
+                    onMasterRowSelected(row);
+                });
+                masterGrid.on('rowDblClick', function (e, row) {
+                    row.select();
+                    onMasterRowSelected(row);
+                    if (isMobileView()) {
+                        openMobileModal(row);
+                    }
+                });
+                masterGrid.on('rowSelected', function (row) {
+                    onMasterRowSelected(row);
+                });
+            }
+
+            if (guganEl && typeof Tabulator !== 'undefined') {
+                guganGrid = new Tabulator(guganEl, {
+                    layout: 'fitDataFill',
+                    height: '100%',
+                    selectableRows: 1,
+                    dataLoader: false,
+                    placeholder: '이자구간 데이터가 없습니다.',
+                    columns: [
+                        { title: 'No.', formatter: 'rownum', width: 46, hozAlign: 'center', headerSort: false },
+                        { title: '전이자일', field: 'bfIjaYmd', width: 98, hozAlign: 'center', editor: 'input' },
+                        { title: '후이자일', field: 'afIjaYmd', width: 98, hozAlign: 'center', editor: 'input' },
+                        {
+                            title: '',
+                            field: 'pDdAfIjaYmd',
+                            width: 30,
+                            hozAlign: 'center',
+                            headerSort: false,
+                            formatter: function () {
+                                return '<button type="button" class="btn-grid-addon btn-calendar" title="후이자일 선택"><i class="fa-regular fa-calendar"></i></button>';
+                            },
+                            cellClick: function (e, cell) {
+                                e.stopPropagation();
+                                const row = cell.getRow();
+                                const d = row.getData() || {};
+                                if (window.AamsCalendar && typeof window.AamsCalendar.openGridCell === 'function') {
+                                    window.AamsCalendar.openGridCell(cell.getElement(), {
+                                        initialYmd: d.afIjaYmd || workDate,
+                                        format: 'dash',
+                                        onSelect: function (dashYmd) {
+                                            row.update({ afIjaYmd: dashYmd });
+                                            handleGuganDateChanged(row, 'afIjaYmd', dashYmd);
+                                        }
+                                    });
+                                }
+                            }
+                        },
+                        { title: '구간', field: 'guganNo', width: 56, hozAlign: 'center', editor: 'number' },
+                        {
+                            title: '이자일수',
+                            field: 'guganIlsu',
+                            width: 72,
+                            hozAlign: 'center',
+                            editor: 'number',
+                            headerClick: function () {
+                                if (!guganGrid || !selectedMasterRow) return;
+                                const ijaPer = Number(selectedMasterRow.getData().ijaPer) || 0;
+                                guganGrid.getRows().forEach(function (r) {
+                                    const rowData = r.getData();
+                                    const ilsu = Number(rowData.guganIlsu) || 0;
+                                    const val = ijaPer / 36500 * ilsu;
+                                    r.update({
+                                        guganIja: Number(val.toFixed(6)),
+                                        isUpdated: rowData.isNew ? rowData.isUpdated : true,
+                                        rowStatus: rowData.isNew ? 'C' : 'U'
+                                    });
+                                });
+                            },
+                            cellDblClick: function (e, cell) {
+                                const row = cell.getRow();
+                                const d = row.getData();
+                                const masterData = selectedMasterRow ? selectedMasterRow.getData() : null;
+                                if (!masterData) return;
+                                const ijaPer = Number(masterData.ijaPer) || 0;
+                                const ilsu = Number(d.guganIlsu) || 0;
+                                const val = ijaPer / 36500 * ilsu;
+                                row.update({
+                                    guganIja: Number(val.toFixed(6)),
+                                    isUpdated: d.isNew ? d.isUpdated : true,
+                                    rowStatus: d.isNew ? 'C' : 'U'
+                                });
+                            }
+                        },
+                        {
+                            title: '단위이자액',
+                            field: 'guganIja',
+                            width: 110,
+                            hozAlign: 'right',
+                            editor: 'number',
+                            formatter: function (c) { return formatNum(c.getValue(), 6); }
+                        },
+                        {
+                            title: '이율',
+                            field: 'guganIyul',
+                            width: 72,
+                            hozAlign: 'right',
+                            formatter: function (c) { return formatNum(c.getValue(), 4); }
+                        },
+                        {
+                            title: '분할상환액',
+                            field: 'sanghwAek',
+                            width: 100,
+                            hozAlign: 'right',
+                            editor: 'number',
+                            formatter: function (c) { return formatNum(c.getValue(), 2); }
+                        }
+                    ]
+                });
+
+                guganGrid.on('rowClick', function (e, row) {
+                    row.select();
+                    selectedGuganRow = row;
+                });
+
+                guganGrid.on('cellEdited', function (cell) {
+                    const row = cell.getRow();
+                    const field = cell.getField();
+                    const d = row.getData();
+                    if (!d.isNew) {
+                        row.update({ isUpdated: true, rowStatus: 'U' });
+                    }
+                    if (field === 'bfIjaYmd' || field === 'afIjaYmd') {
+                        handleGuganDateChanged(row, field, cell.getValue());
+                    }
+                });
+            }
+        }
+
+        async function handleGuganDateChanged(row, field, newVal) {
+            const masterData = selectedMasterRow ? selectedMasterRow.getData() : null;
+            if (!masterData) return;
+            const daysCalcGb = String(masterData.daysCalcGb || '1');
+            const d = row.getData();
+
+            if (field === 'bfIjaYmd') {
+                const ilsu = await fetchDaysApi(newVal, d.afIjaYmd, daysCalcGb, '');
+                row.update({
+                    guganIlsu: ilsu,
+                    isUpdated: d.isNew ? d.isUpdated : true,
+                    rowStatus: d.isNew ? 'C' : 'U'
+                });
+                return;
+            }
+
+            if (field === 'afIjaYmd') {
+                const ilsu = await fetchDaysApi(d.bfIjaYmd, newVal, daysCalcGb, '');
+                row.update({
+                    guganIlsu: ilsu,
+                    isUpdated: d.isNew ? d.isUpdated : true,
+                    rowStatus: d.isNew ? 'C' : 'U'
+                });
+
+                // 후속 구간 연쇄 재계산 (w_ja036.srw 334~391행)
+                const allRows = guganGrid.getRows();
+                const startIdx = allRows.indexOf(row);
+                const hoisu = Number(masterData.yyIjaHoisu) || 4;
+                const stepMonths = Math.max(1, Math.round(12 / hoisu));
+                let curLdt = newVal;
+
+                for (let i = startIdx + 1; i < allRows.length; i++) {
+                    const nextRow = allRows[i];
+                    const nextData = nextRow.getData();
+                    const bf = (daysCalcGb === '1') ? curLdt : addDaysStr(curLdt, 1);
+                    let af = addMonthsStr(curLdt, stepMonths);
+                    const fullIlsu = await fetchDaysApi(bf, af, daysCalcGb, '');
+                    let finalIlsu = fullIlsu;
+
+                    if (masterData.sanghwYmd && af > masterData.sanghwYmd) {
+                        af = masterData.sanghwYmd;
+                        finalIlsu = await fetchDaysApi(bf, af, daysCalcGb, '');
+                        const prevIja = Number(allRows[i - 1].getData().guganIja) || 0;
+                        const calcIja = fullIlsu > 0 ? (prevIja / fullIlsu * finalIlsu) : 0;
+                        nextRow.update({
+                            bfIjaYmd: bf,
+                            afIjaYmd: af,
+                            guganIlsu: finalIlsu,
+                            guganIja: Number(calcIja.toFixed(6)),
+                            isUpdated: nextData.isNew ? nextData.isUpdated : true,
+                            rowStatus: nextData.isNew ? 'C' : 'U'
+                        });
+                        break;
+                    } else {
+                        nextRow.update({
+                            bfIjaYmd: bf,
+                            afIjaYmd: af,
+                            guganIlsu: finalIlsu,
+                            isUpdated: nextData.isNew ? nextData.isUpdated : true,
+                            rowStatus: nextData.isNew ? 'C' : 'U'
+                        });
+                        curLdt = af;
+                    }
+                }
+            }
+        }
+
+        async function loadGuganList(masterData) {
+            if (!guganGrid) return;
+            deletedGuganRows = [];
+            selectedGuganRow = null;
+            if (!masterData || !masterData.jmCd) {
+                guganGrid.clearData();
+                return;
+            }
+            const corpGr = getCorpGr();
+            try {
+                const qs = new URLSearchParams({
+                    corpGr: corpGr,
+                    jmCd: masterData.jmCd
+                });
+                if (masterData.nowGuganNo != null) qs.set('nowNo', String(masterData.nowGuganNo));
+                const res = await fetch(api + '/gugan-list?' + qs.toString(), { credentials: 'same-origin' });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const list = await res.json();
+                await guganGrid.replaceData(Array.isArray(list) ? list : []);
+            } catch (_err) {
+                guganGrid.clearData();
+            }
+        }
+
+        function onMasterRowSelected(row) {
+            if (!row) return;
+            const data = row.getData();
+            bindFormFromRow(row);
+            const key = (data.corpGr || '') + '_' + (data.jmCd || '');
+            if (lastLoadedGuganKey === key) return;
+            lastLoadedGuganKey = key;
+            loadGuganList(data);
+        }
+
+        async function loadMasterData() {
+            const corpGr = getCorpGr();
+            if (!corpGr) {
+                if (typeof showToast === 'function') showToast('회사그룹을 확인할 수 없습니다.', 'warning');
+                return;
+            }
+            setLoading(true, '외화채권 종목 데이터를 조회 중입니다...');
+            await new Promise(function (resolve) { requestAnimationFrame(resolve); });
+            try {
+                const res = await fetch(api + '/list?corpGr=' + encodeURIComponent(corpGr), {
+                    credentials: 'same-origin'
+                });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const list = await res.json();
+                deletedMasterRows = [];
+                lastLoadedGuganKey = null;
+                if (masterGrid) {
+                    await masterGrid.replaceData(Array.isArray(list) ? list : []);
+                    const rows = masterGrid.getRows();
+                    if (rows.length > 0 && !isMobileView()) {
+                        rows[0].select();
+                        onMasterRowSelected(rows[0]);
+                    } else if (rows.length > 0 && isMobileView()) {
+                        bindFormFromRow(null);
+                        loadGuganList(rows[0].getData());
+                    } else {
+                        bindFormFromRow(null);
+                        loadGuganList(null);
+                    }
+                }
+                hasSucceededSearch = true;
+                updateToolbarState();
+            } catch (err) {
+                console.error('[W_JA036] loadMasterData error:', err);
+                hasSucceededSearch = false;
+                updateToolbarState();
+                if (typeof showToast === 'function') showToast('조회 중 오류가 발생했습니다.', 'error');
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        async function addMasterRow() {
+            if (!masterGrid) return;
+            const newItem = {
+                corpGr: getCorpGr(),
+                jmCd: '',
+                jmNm: '',
+                jasanGb: '2',
+                sjGubun: '1',
+                jsJongryu: '1',
+                seqNo: 1,
+                balhNation: '',
+                currency: '',
+                ijaPer: null,
+                balhYmd: '',
+                sanghwYmd: '',
+                aekm: null,
+                sangjYmd: '',
+                sjGb: '',
+                sangjJusu: null,
+                gyuljeJm: 'N',
+                blbgTckr: '',
+                isinCd: '',
+                sigaAgent: 'B',
+                ijaBdc: '+',
+                ijaDcf: '3',
+                yyIjaHoisu: 4,
+                ijaJigubGb: '7',
+                fstIjaYmd: '',
+                jasanAttr: '',
+                taxPer: 0,
+                sedol: '',
+                fen0055: '',
+                balhNm: '',
+                jasan: '',
+                daysCalcGb: '1',
+                isNew: true,
+                rowStatus: 'C'
+            };
+            const row = await masterGrid.addRow(newItem, true);
+            masterGrid.deselectRow();
+            row.select();
+            lastLoadedGuganKey = null;
+            updateSubgridButtonState();
+            if (isMobileView()) {
+                openMobileModal(row);
+            } else {
+                bindFormFromRow(row);
+                loadGuganList(null);
+                const jmInput = formEl.querySelector('#ja036_jmCd');
+                if (jmInput) jmInput.focus();
+            }
+        }
+
+        async function copyMasterRow() {
+            if (!masterGrid || !selectedMasterRow) {
+                if (typeof showToast === 'function') showToast('복사할 행을 선택해 주세요.', 'warning');
+                return;
+            }
+            const src = Object.assign({}, selectedMasterRow.getData());
+            src.jmCd = '';
+            src.jmNm = '';
+            src.sedol = '';
+            src.blbgTckr = '';
+            src.isNew = true;
+            src.isUpdated = false;
+            src.isDeleted = false;
+            src.rowStatus = 'C';
+
+            const row = await masterGrid.addRow(src, true);
+            masterGrid.deselectRow();
+            row.select();
+            lastLoadedGuganKey = null;
+            updateSubgridButtonState();
+            if (isMobileView()) {
+                openMobileModal(row);
+            } else {
+                bindFormFromRow(row);
+                loadGuganList(null);
+                const jmInput = formEl.querySelector('#ja036_jmCd');
+                if (jmInput) jmInput.focus();
+            }
+        }
+
+        function deleteMasterRow() {
+            if (!masterGrid || !selectedMasterRow) {
+                if (typeof showToast === 'function') showToast('삭제할 행을 선택해 주세요.', 'warning');
+                return;
+            }
+            const data = selectedMasterRow.getData();
+            if (!data.isNew && data.jmCd) {
+                deletedMasterRows.push(Object.assign({}, data, { isDeleted: true, rowStatus: 'D' }));
+            }
+            selectedMasterRow.delete();
+            selectedMasterRow = null;
+            lastLoadedGuganKey = null;
+            updateSubgridButtonState();
+            const rows = masterGrid.getRows();
+            if (rows.length > 0 && !isMobileView()) {
+                rows[0].select();
+                onMasterRowSelected(rows[0]);
+            } else {
+                bindFormFromRow(null);
+                loadGuganList(null);
+                if (isMobileView()) closeMobileModal();
+            }
+        }
+
+        async function saveGuganOnly(silentNoChange) {
+            if (!guganGrid || !selectedMasterRow) return 0;
+            const masterData = selectedMasterRow.getData();
+            if (!masterData.jmCd) return 0;
+
+            const payload = [];
+            guganGrid.getData().forEach(function (d) {
+                if (d.isNew || d.isUpdated) {
+                    payload.push(Object.assign({}, d, {
+                        jmCd: masterData.jmCd,
+                        rowStatus: d.isNew ? 'C' : 'U'
+                    }));
+                }
+            });
+            deletedGuganRows.forEach(function (d) { payload.push(d); });
+
+            if (payload.length === 0) {
+                if (!silentNoChange && typeof showToast === 'function') {
+                    showToast('변경된 구간이자 데이터가 없습니다.', 'info');
+                }
+                return 0;
+            }
+
+            const headers = { 'Content-Type': 'application/json' };
+            const csrfToken = document.querySelector('meta[name="_csrf"]')?.getAttribute('content');
+            const csrfHeader = document.querySelector('meta[name="_csrf_header"]')?.getAttribute('content');
+            if (csrfToken && csrfHeader) headers[csrfHeader] = csrfToken;
+
+            const res = await fetch(api + '/gugan-save?corpGr=' + encodeURIComponent(getCorpGr()) + '&jmCd=' + encodeURIComponent(masterData.jmCd), {
+                method: 'POST',
+                headers: headers,
+                credentials: 'same-origin',
+                body: JSON.stringify(payload)
+            });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const result = await res.json();
+            deletedGuganRows = [];
+            if (!silentNoChange && typeof showToast === 'function') {
+                showToast('구간이자 ' + (result.savedCount || 0) + '건이 저장되었습니다.', 'success');
+                await loadGuganList(masterData);
+            }
+            return result.savedCount || 0;
+        }
+
+        async function saveAllData() {
+            if (!masterGrid) return;
+            const payload = [];
+            const allData = masterGrid.getData();
+            for (let i = 0; i < allData.length; i++) {
+                const d = allData[i];
+                if (d.isNew || d.isUpdated) {
+                    if (!d.jmCd || !String(d.jmCd).trim()) {
+                        if (typeof showToast === 'function') showToast('종목코드를 입력해 주세요.', 'warning');
+                        return;
+                    }
+                    payload.push(Object.assign({}, d, {
+                        jasanGb: d.jasanGb || '2',
+                        jsJongryu: d.jsJongryu || '1',
+                        rowStatus: d.isNew ? 'C' : 'U'
+                    }));
+                }
+            }
+            deletedMasterRows.forEach(function (d) { payload.push(d); });
+
+            try {
+                let savedTotal = 0;
+                const headers = { 'Content-Type': 'application/json' };
+                const csrfToken = document.querySelector('meta[name="_csrf"]')?.getAttribute('content');
+                const csrfHeader = document.querySelector('meta[name="_csrf_header"]')?.getAttribute('content');
+                if (csrfToken && csrfHeader) headers[csrfHeader] = csrfToken;
+
+                if (payload.length > 0) {
+                    const res = await fetch(api + '/save?corpGr=' + encodeURIComponent(getCorpGr()), {
+                        method: 'POST',
+                        headers: headers,
+                        credentials: 'same-origin',
+                        body: JSON.stringify(payload)
+                    });
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    const result = await res.json();
+                    savedTotal += (result.savedCount || 0);
+                }
+
+                savedTotal += await saveGuganOnly(true);
+
+                if (savedTotal === 0) {
+                    if (typeof showToast === 'function') showToast('변경된 데이터가 없습니다.', 'info');
+                    return;
+                }
+
+                if (typeof showToast === 'function') {
+                    showToast(savedTotal + '건이 저장되었습니다.', 'success');
+                }
+                closeMobileModal();
+                await loadMasterData();
+            } catch (_err) {
+                if (typeof showToast === 'function') showToast('저장 중 오류가 발생했습니다.', 'error');
+            }
+        }
+
+        // 구간이자 생성 버튼 (SR_SYJ0IG)
+        const genBtn = viewEl.querySelector('#btnJa036GenerateGugan');
+        if (genBtn) {
+            genBtn.addEventListener('click', async function () {
+                if (!selectedMasterRow) {
+                    if (typeof showToast === 'function') showToast('대상 채권 종목을 먼저 선택해 주세요.', 'warning');
+                    return;
+                }
+                const masterData = selectedMasterRow.getData();
+                if (!masterData.jmCd || masterData.isNew) {
+                    if (typeof showToast === 'function') showToast('종목을 먼저 저장한 뒤 구간이자를 생성해 주세요.', 'warning');
+                    return;
+                }
+                const hasGugan = guganGrid && guganGrid.getData().length > 0;
+                const msg = hasGugan ? '구간이자 재생성(기존구간 삭제)을 실행하시겠습니까?' : '구간이자 생성을 실행하시겠습니까?';
+                if (!confirm(msg)) return;
+
+                try {
+                    const headers = {};
+                    const csrfToken = document.querySelector('meta[name="_csrf"]')?.getAttribute('content');
+                    const csrfHeader = document.querySelector('meta[name="_csrf_header"]')?.getAttribute('content');
+                    if (csrfToken && csrfHeader) headers[csrfHeader] = csrfToken;
+
+                    const qs = new URLSearchParams({
+                        corpGr: getCorpGr(),
+                        ymd: workDate || '',
+                        jmCd: masterData.jmCd
+                    });
+                    const res = await fetch(api + '/generate-gugan?' + qs.toString(), {
+                        method: 'POST',
+                        headers: headers,
+                        credentials: 'same-origin'
+                    });
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    if (typeof showToast === 'function') showToast('구간이자가 생성되었습니다.', 'success');
+                    await loadGuganList(masterData);
+                } catch (_err) {
+                    if (typeof showToast === 'function') showToast('구간이자 생성 중 오류가 발생했습니다.', 'error');
+                }
+            });
+        }
+
+        // 구간 그리드 detailNav 공통 버튼 계약 바인딩
+        pane.onDetailInput = pane.onDetailAdd = async function () {
+            if (!guganGrid || !selectedMasterRow) return;
+            const masterData = selectedMasterRow.getData();
+            if (!masterData.jmCd) {
+                if (typeof showToast === 'function') showToast('종목코드를 먼저 입력해 주세요.', 'warning');
+                return;
+            }
+            const curList = guganGrid.getData();
+            const maxNo = curList.reduce(function (m, x) { return Math.max(m, Number(x.guganNo) || 0); }, 0);
+            const newRow = await guganGrid.addRow({
+                corpGr: getCorpGr(),
+                jmCd: masterData.jmCd,
+                guganNo: maxNo + 1,
+                guganIlsu: 0,
+                guganIja: 0,
+                guganIyul: masterData.ijaPer || 0,
+                sanghwAek: 0,
+                bfIjaYmd: '',
+                afIjaYmd: '',
+                isNew: true,
+                rowStatus: 'C'
+            }, false);
+            if (newRow) {
+                guganGrid.deselectRow();
+                newRow.select();
+                selectedGuganRow = newRow;
+            }
+        };
+
+        pane.onDetailCopy = async function () {
+            if (!guganGrid || !selectedMasterRow) return;
+            const target = selectedGuganRow || (guganGrid.getSelectedRows && guganGrid.getSelectedRows()[0]);
+            if (!target) {
+                if (typeof showToast === 'function') showToast('복사할 이자구간 행을 선택해 주세요.', 'warning');
+                return;
+            }
+            const curList = guganGrid.getData();
+            const maxNo = curList.reduce(function (m, x) { return Math.max(m, Number(x.guganNo) || 0); }, 0);
+            const copied = Object.assign({}, target.getData(), {
+                guganNo: maxNo + 1,
+                isNew: true,
+                isUpdated: false,
+                isDeleted: false,
+                rowStatus: 'C'
+            });
+            const newRow = await guganGrid.addRow(copied, false, target);
+            if (newRow) {
+                guganGrid.deselectRow();
+                newRow.select();
+                selectedGuganRow = newRow;
+            }
+        };
+
+        pane.onDetailDelete = function () {
+            if (!guganGrid) return;
+            const target = selectedGuganRow || (guganGrid.getSelectedRows && guganGrid.getSelectedRows()[0]);
+            if (!target) {
+                if (typeof showToast === 'function') showToast('삭제할 이자구간 행을 선택해 주세요.', 'warning');
+                return;
+            }
+            const d = target.getData();
+            if (!d.isNew && d.guganNo != null) {
+                deletedGuganRows.push(Object.assign({}, d, { isDeleted: true, rowStatus: 'D' }));
+            }
+            target.delete();
+            selectedGuganRow = null;
+        };
+
+        // 모바일 모달 버튼
+        const mClose = viewEl.querySelector('#ja036MobileCloseBtn');
+        const mOk = viewEl.querySelector('#ja036MobileOkBtn');
+        const mSave = viewEl.querySelector('#ja036MobileSaveBtn');
+        const mRefresh = viewEl.querySelector('#ja036MobileRefreshBtn');
+        if (mClose) mClose.addEventListener('click', closeMobileModal);
+        if (mOk) mOk.addEventListener('click', closeMobileModal);
+        if (mSave) mSave.addEventListener('click', saveAllData);
+        if (mRefresh) mRefresh.addEventListener('click', function () {
+            if (selectedMasterRow) bindFormFromRow(selectedMasterRow);
+        });
+
+        // 상단 공통 툴바 계약 바인딩
+        pane.onSearch = function () { loadMasterData(); };
+        pane.onInput = function () { addMasterRow(); };
+        pane.onCopy = function () { copyMasterRow(); };
+        pane.onDelete = function () { deleteMasterRow(); };
+        pane.onSave = function () { saveAllData(); };
+        pane.onExcel = function () {
+            if (masterGrid) {
+                masterGrid.download('xlsx', '외화채권_종목등록.xlsx', { sheetName: '외화채권종목' });
+            }
+        };
+        pane.onRefresh = pane.onClear = function () {
+            deletedMasterRows = [];
+            deletedGuganRows = [];
+            selectedMasterRow = null;
+            selectedGuganRow = null;
+            lastLoadedGuganKey = null;
+            if (masterGrid) masterGrid.clearData();
+            if (guganGrid) guganGrid.clearData();
+            bindFormFromRow(null);
+            hasSucceededSearch = false;
+            updateToolbarState();
+            loadMasterData();
+        };
+        pane.onCorpGrChange = function () {
+            loadAllDddws().then(function () {
+                if (masterGrid) masterGrid.redraw(true);
+                loadMasterData();
+            });
+        };
+
+        async function init() {
+            if (initialized) return;
+            initialized = true;
+            bindFormEvents();
+            await loadAllDddws();
+            buildGrids();
+            if (window.AamsSplitter && typeof window.AamsSplitter.init === 'function') {
+                window.AamsSplitter.init(viewEl);
+            }
+            updateToolbarState();
+            await loadMasterData();
+        }
+
+        init();
+    })();
+    </script>
+</div>
+</html>

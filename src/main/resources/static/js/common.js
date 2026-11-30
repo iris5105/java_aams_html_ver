@@ -3604,6 +3604,11 @@ function aamsCellEdit(e, cell) {
                 options.selectableRowsRollingSelection = true;
             }
 
+            // 기본 placeholder 설정 (개별 화면에서 명시하지 않은 경우 공통 안내 문구 표출)
+            if (options.placeholder === undefined) {
+                options.placeholder = "조회된 데이터가 없습니다.";
+            }
+
             // Instantiate original Tabulator
             const table = new OriginalTabulator(container, options);
 
@@ -3685,6 +3690,9 @@ function aamsCellEdit(e, cell) {
         // Set Tabulator global defaultOptions if available
         if (OriginalTabulator.defaultOptions) {
             OriginalTabulator.defaultOptions.layout = "fitDataFill";
+            if (!OriginalTabulator.defaultOptions.placeholder) {
+                OriginalTabulator.defaultOptions.placeholder = "조회된 데이터가 없습니다.";
+            }
             if (!OriginalTabulator.defaultOptions.columnDefaults) {
                 OriginalTabulator.defaultOptions.columnDefaults = {};
             }
