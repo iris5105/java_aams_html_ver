@@ -57,6 +57,7 @@
         let grid = null;
         let gridBuilt = false;
         let cudManager = null;
+        let hasSucceededSearch = false;
 
         const dddwOptionsMap = {
             tr_cd: [],
@@ -66,6 +67,36 @@
         const notify = (msg, level) => { if (window.showToast) window.showToast(msg, level); };
         const corpGr = () => window.resolveCorpGr ? window.resolveCorpGr(pane) : '';
         const ymd = () => window.getFilterYmd ? window.getFilterYmd(pane) : (pane.querySelector('#' + calendarId)?.value || '');
+
+        function setToolbarBtnEnabled(btn, enabled) {
+            if (!btn) return;
+            if (window.ButtonRole && typeof window.ButtonRole._setElementEnabled === 'function') {
+                window.ButtonRole._setElementEnabled(btn, enabled);
+            } else {
+                btn.disabled = !enabled;
+                btn.classList.toggle('disabled', !enabled);
+            }
+        }
+
+        function syncToolbarButtonState() {
+            if (window.ButtonRole && typeof window.ButtonRole.setSearchState === 'function') {
+                window.ButtonRole.setSearchState(pane, hasSucceededSearch);
+            }
+
+            // 파워빌더 eb_new_false / eb_copy_false / eb_delete_false = true: 입력/복사/삭제 항상 비활성화
+            ['input', 'copy', 'delete'].forEach(btnId => {
+                const btn = pane.querySelector(`.toolbar-left [data-btn-id="${btnId}"], .toolbar-left .btn-${btnId}`);
+                setToolbarBtnEnabled(btn, false);
+            });
+
+            // 파워빌더 dw_c::ue_valid (ib_managedata = ymd >= workDate): 과거 일자 조회 시 저장 버튼 비활성화
+            const cur = (ymd() || '').replace(/-/g, '');
+            const wrk = (workDate || '').replace(/-/g, '');
+            if (hasSucceededSearch && cur && wrk && cur < wrk) {
+                const saveBtn = pane.querySelector('.toolbar-left .btn-save, .toolbar-left [data-btn-id="save"]');
+                setToolbarBtnEnabled(saveBtn, false);
+            }
+        }
 
         function canManage() {
             const cur = (ymd() || '').replace(/-/g, '');
@@ -235,6 +266,8 @@
                 const data = await res.json();
                 await grid.replaceData(Array.isArray(data) ? data : []);
                 if (cudManager) cudManager.reset();
+                hasSucceededSearch = true;
+                syncToolbarButtonState();
                 const first = grid.getRows()[0];
                 if (first) first.select();
             } catch (e) {
@@ -290,10 +323,17 @@
                 window.AamsCalendar.init(calendarId, {
                     pane: pane,
                     initialDate: initialYmd,
-                    highlightDates: Array.isArray(initialTrDates) ? initialTrDates : []
+                    highlightDates: Array.isArray(initialTrDates) ? initialTrDates : [],
+                    onChange: function () {
+                        syncToolbarButtonState();
+                        if (grid && gridBuilt) {
+                            grid.getRows().forEach(r => r.reformat());
+                        }
+                    }
                 });
             }
 
+            syncToolbarButtonState();
             await loadDddwOptions();
             initGrid();
 
@@ -307,7 +347,8 @@
             pane.onRefresh = function () {
                 if (grid) grid.clearData();
                 if (cudManager) cudManager.reset();
-                loadData();
+                hasSucceededSearch = false;
+                syncToolbarButtonState();
                 notify('화면이 초기화되었습니다.', 'info');
             };
             pane.onCorpGrChange = async function (newCorpGr) {

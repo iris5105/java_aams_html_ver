@@ -333,6 +333,17 @@ var ymdRaw     = getFilterYmd(currentPane, 'YYYYMMDD');  // "20261019"
 2. **수기 입력 후 포커스 아웃 연동:** 코드 input에 사용자가 직접 6~12자리 코드를 수기 입력한 경우 `DynamicCodeSearch.searchByCode`를 통해 서버에서 명칭을 즉시 조회하여 명칭 input/셀에 자동 채번합니다.
 3. **필터 변경 시 자동 조회 금지 준수:** 코드 검색으로 특정 종목이나 계좌가 선택되었더라도 전체 그리드 데이터 조회는 자동으로 실행하지 않고 상단 [조회] 버튼 클릭 시에 실행합니다.
 
+### 4.2 DynamicCodeSearch 공개 API, 컬럼 매핑 및 콜백 시그니처 표준
+1. **공개 메서드명 준수 (`openModal` 사용, `open` 금지)**:
+   - `window.DynamicCodeSearch`는 `bind`, `openModal`, `closeModal`만 외부로 노출합니다.
+   - 그리드 셀 돋보기 등에서 직접 팝업을 띄울 때는 반드시 `window.DynamicCodeSearch.openModal(options)`를 호출하며, 존재하지 않는 `DynamicCodeSearch.open(...)` 호출을 금지합니다.
+2. **파워빌더 `p_xx_<컬럼명>` 버튼 매핑 규격**:
+   - 파워빌더 `u_dw.sru` 규칙(`MID(DWO.NAME, 6)`)에 따라 버튼명 `p_xx_<컬럼명>`의 접두사 `p_xx_`를 제외한 컬럼명(예: `p_xx_g53_yj_cd` → `g53_yj_cd`)을 `columnNm`으로 전달합니다.
+   - 해당 화면의 `ue_setcodesearch` 이벤트에 대상 컬럼의 `CASE` 분기가 없으면 기본 반환값(`RETURN 1`)에 따라 **`seq: 1`**, **`addWhere: ''`**를 그대로 사용합니다.
+3. **`openModal` 옵션 키 및 `onSelect` 콜백 시그니처**:
+   - `openModal` 옵션에는 `row`, `corpGr`, `columnNm`, `seq`, `addWhere`, `initialKeyword`, `onSelect`를 사용합니다 (`where`, `keyword` 키 사용 금지).
+   - `bind()`와 `openModal()`의 `onSelect` 콜백은 단일 객체가 아닌 **`function (code, name, rowData)`** 3개 인자로 전달되므로, 코드·명칭은 `code`, `name`으로 받고 추가 컬럼(예: `currency`)이 필요할 때 세 번째 인자 `rowData`를 참조합니다.
+
 ### 4.3 파워빌더 `ue_setcodesearch` 동적 WHERE 절(`addWhere`) 연동 표준
 
 파워빌더 화면(`.srw`)의 `dw_c::ue_setcodesearch` 또는 `dw_list::ue_setcodesearch` 이벤트에 정의된 동적 `rs_Where` 및 return `seq` 값을 100% 반영합니다.
