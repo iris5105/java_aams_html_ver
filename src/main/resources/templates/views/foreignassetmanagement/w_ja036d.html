@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<!-- W_JA036D: 외화 납부세금 환급 (d_ja036d.srd) -->
+<div class="view-container layout-single ja036d-container layout-mobile-stack-container" th:fragment="ja036dView"
+     th:data-initial-ymd="${initialYmd}" th:data-work-date="${workDate}" th:data-corp-gr="${corpGr}">
+    <div class="view-toolbar">
+        <div class="toolbar-left"><div th:replace="~{fragments/tab_header :: toolbarButtons}"></div></div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+    <div class="filter-bar"><div class="filter-left"><div th:replace="~{fragments/filter/dc_ymd :: filter(label='영업일자')}"></div></div></div>
+    <section class="grid-section" aria-label="외화 납부세금 환급 목록"><div class="grid-table-wrapper"><div id="gridJa036d" class="tabulator-aams-grid"></div></div></section>
+    <script>
+    (function () {
+        const currentScript = document.currentScript;
+        const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+        if (!pane || pane.dataset.ja036dInitialized === 'true') return;
+        pane.dataset.ja036dInitialized = 'true';
+        const viewEl = pane.classList.contains('ja036d-container') ? pane : pane.querySelector('.ja036d-container');
+        const api = '/api/foreignassetmanagement/ja036d';
+        const initialYmd = viewEl ? viewEl.dataset.initialYmd : '';
+        const workDate = viewEl ? viewEl.dataset.workDate : '';
+        let grid;
+        let cudManager = null;
+        let hasSucceededSearch = false;
+
+        const corpGr = () => window.resolveCorpGr ? window.resolveCorpGr(pane) : '';
+        const ymd = () => window.getFilterYmd ? window.getFilterYmd(pane, 'YYYY-MM-DD') : '';
+        const notify = (message, level) => window.showToast && window.showToast(message, level);
+        const date = value => window.formatDateVal ? window.formatDateVal(value) : (value || '').replaceAll('-', '.');
+        const number = value => value === null || value === undefined || value === '' ? '' : Number(value).toLocaleString('ko-KR', { maximumFractionDigits: 2 });
+
+        function isManageData() {
+            const cur = (ymd() || '').replaceAll('-', '');
+            const wrk = (workDate || '').replaceAll('-', '');
+            if (cur && wrk && cur < wrk) return false;
+            return true;
+        }
+        function setToolbarBtnEnabled(btn, enabled) {
+            if (!btn) return;
+            if (window.ButtonRole && typeof window.ButtonRole._setElementEnabled === 'function') {
+                window.ButtonRole._setElementEnabled(btn, enabled);
+            } else {
+                btn.disabled = !enabled;
+                btn.classList.toggle('disabled', !enabled);
+            }
+        }
+        function restoreToolbarState() {
+            if (window.ButtonRole && typeof window.ButtonRole.setSearchState === 'function') {
+                window.ButtonRole.setSearchState(pane, hasSucceededSearch);
+            }
+            // 파워빌더 w_ja036d.srw: eb_new_false = true, eb_copy_false = true (입력/복사 항상 비활성화)
+            ['input', 'copy'].forEach(btnId => {
+                const btn = pane.querySelector(`.toolbar-left [data-btn-id="${btnId}"], .toolbar-left .btn-${btnId}`);
+                setToolbarBtnEnabled(btn, false);
+            });
+            // 과거 영업일자(ib_managedata = false)에서는 삭제/저장 비활성화
+            if (hasSucceededSearch && !isManageData()) {
+                ['delete', 'save'].forEach(btnId => {
+                    const btn = pane.querySelector(`.toolbar-left [data-btn-id="${btnId}"], .toolbar-left .btn-${btnId}`);
+                    setToolbarBtnEnabled(btn, false);
+                });
+            }
+        }
+        function markUpdated(row) {
+            const data = row.getData();
+            row.update(Object.assign({}, data, { isUpdated: true, rowStatus: 'U' }));
+        }
+        function dateColumn(field, title, width, editable) {
+            return {
+                title, field, width, hozAlign: 'center', formatter: cell => date(cell.getValue()),
+                editor: editable ? (window.aamsDateEditor || 'input') : false,
+                editable: () => !!editable && isManageData(), cellClick: editable ? window.aamsCellEdit : undefined,
+                cellEdited: cell => {
+                    if (window.aamsValidateDateCell && !window.aamsValidateDateCell(cell, grid)) return;
+                    markUpdated(cell.getRow());
+                }
+            };
+        }
+        function amountColumn(field, title, width, editable, color) {
+            return {
+                title, field, width, hozAlign: 'right', formatter: cell => number(cell.getValue()),
+                cssClass: color || '', editor: editable ? 'number' : false, editable: () => !!editable && isManageData(),
+                cellClick: editable ? window.aamsCellEdit : undefined,
+                cellEdited: cell => markUpdated(cell.getRow())
+            };
+        }
+        function initGrid() {
+            grid = new Tabulator(pane.querySelector('#gridJa036d'), {
+                height: '100%', layout: 'fitDataFill', selectableRows: 1, placeholder: '조회된 내역이 없습니다.',
+                editTriggerEvent: 'click', columnDefaults: { vertAlign: 'middle', headerHozAlign: 'center', headerSort: false },
+                columns: [
+                    { title: 'No.', formatter: 'rownum', width: 48, hozAlign: 'center', headerSort: false },
+                    { title: '회기', field: 'gi', width: 60, hozAlign: 'center' },
+                    { title: '*', field: 'chk', width: 48, hozAlign: 'center', formatter: 'tickCross', editor: 'tickCross', editable: () => isManageData(),
+                      cellClick: window.aamsCellEdit, cellEdited: cell => {
+                          if (!isManageData()) return;
+                          const row = cell.getRow(), data = row.getData(), checked = String(cell.getValue()) === '1' || cell.getValue() === true;
+                          row.update(Object.assign({}, data, checked
+                              ? { chk: 1, returnYmd: workDate || ymd(), returnAek: data.requestAek, isUpdated: true, rowStatus: 'U' }
+                              : { chk: 0, returnYmd: null, returnAek: null, isUpdated: true, rowStatus: 'U' }));
+                      } },
+                    dateColumn('returnYmd', '환급일자', 108, false),
+                    amountColumn('returnAek', '환급액(원화)', 130, true, 'cell-text-red'),
+                    dateColumn('requestYmd', '신청일자', 108, true),
+                    { title: '', field: 'pDdRequestYmd', width: 36, headerSort: false, resizable: false, formatter: () => '<button type="button" class="btn-grid-addon btn-cal" title="날짜 선택"><i class="fa-regular fa-calendar-days"></i></button>',
+                      cellClick: (event, cell) => { event.stopPropagation(); if (!isManageData() || !window.AamsCalendar || !window.AamsCalendar.openDatePicker) return; const row = cell.getRow(); window.AamsCalendar.openDatePicker({ anchorEl: cell.getElement(), initialYmd: row.getData().requestYmd || '', format: 'dash', onSelect: selected => { row.update({ requestYmd: selected, isUpdated: true, rowStatus: 'U' }); } }); } },
+                    amountColumn('requestAek', '환급신청액', 130, true),
+                    amountColumn('grossUpAek', 'GROSS-UP(원화)', 130, false),
+                    dateColumn('trYmd', '발생일자', 108, false),
+                    { title: '발생구분', field: 'trCd', width: 100 },
+                    { title: '펀드번호', field: 'fundCd', width: 100, hozAlign: 'center', headerCssClass: 'col-hdr-green' },
+                    { title: '계좌명', field: 'fundNm', minWidth: 180 },
+                    { title: '종목코드', field: 'jmCd', width: 115, hozAlign: 'center' },
+                    { title: '종목명', field: 'jmNm', minWidth: 160 },
+                    { title: '해외보관처', field: 'trustee', width: 125 },
+                    { title: '통화', field: 'currency', width: 70, hozAlign: 'center' },
+                    amountColumn('gwaAek', '과표금액', 120, false), amountColumn('wonGwaAek', '과표금액(원화)', 135, false),
+                    amountColumn('taxAek', '납부세액', 120, false), amountColumn('wonTaxAek', '납부세액(원화)', 135, false),
+                    amountColumn('grossUpRt', 'GROSS-UP율', 105, false), amountColumn('grossUpTax', 'GROSS-UP 세액(원화)', 145, false)
+                ]
+            });
+            grid.on('tableBuilt', () => {
+                if (window.AamsGridCudManager) {
+                    cudManager = new window.AamsGridCudManager(grid, { keyFields: ['corpGr', 'ymd', 'trYmd', 'trCd', 'fundCd', 'trSeq', 'trCoCd'] });
+                }
+            });
+        }
+        async function load() {
+            if (!corpGr() || !ymd()) return notify('회사그룹과 영업일자를 확인해 주세요.', 'warning');
+            try {
+                const response = await fetch(`${api}/list?${new URLSearchParams({ corpGr: corpGr(), ymd: ymd() })}`);
+                if (!response.ok) throw new Error('조회에 실패했습니다.');
+                await grid.setData(await response.json());
+                if (cudManager) cudManager.reset();
+                hasSucceededSearch = true;
+                restoreToolbarState();
+            } catch (error) { notify(error.message || '조회 중 오류가 발생했습니다.', 'error'); }
+        }
+        function deleteRow() {
+            if (!grid) return;
+            if (!isManageData()) return notify('과거 영업일자에는 삭제할 수 없습니다.', 'warning');
+            const selected = grid.getSelectedRows();
+            if (!selected.length) return notify('삭제할 행을 선택해 주세요.', 'warning');
+            selected.forEach(row => {
+                if (cudManager) {
+                    cudManager.markDeleted(row);
+                } else {
+                    row.update({ isDeleted: true, rowStatus: 'D' });
+                    row.getElement().style.display = 'none';
+                }
+            });
+        }
+        async function save() {
+            if (!isManageData()) return notify('과거 영업일자는 저장할 수 없습니다.', 'warning');
+            const changed = window.getAamsGridChanges
+                ? window.getAamsGridChanges(grid, cudManager)
+                : grid.getData().filter(row => row.isUpdated || row.isDeleted || row.rowStatus === 'U' || row.rowStatus === 'D');
+            if (!changed.length) return notify('저장할 변경사항이 없습니다.', 'info');
+            if (window.aamsValidateGridDates && !window.aamsValidateGridDates(grid, ['requestYmd'])) return;
+            try {
+                const response = await fetch(`${api}/save?corpGr=${encodeURIComponent(corpGr())}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changed) });
+                const result = await response.json().catch(() => null);
+                if (!response.ok || !result || result.success === false) throw new Error(result?.message || '저장에 실패했습니다.');
+                notify(result.message || '저장되었습니다.', 'success');
+                await load();
+            } catch (error) { notify(error.message || '저장 중 오류가 발생했습니다.', 'error'); }
+        }
+        function refresh() { hasSucceededSearch = false; if (grid) grid.clearData(); restoreToolbarState(); notify('화면이 초기화되었습니다.', 'info'); }
+        function start() {
+            pane.ebNewFalse = true; pane.ebCopyFalse = true; restoreToolbarState(); pane.addEventListener('buttonAuthApplied', restoreToolbarState);
+            if (window.initFilterCalendar) window.initFilterCalendar(pane, { initialYmd, corpGr: corpGr() });
+            initGrid(); load();
+            pane.onSearch = load; pane.onDelete = deleteRow; pane.onSave = save; pane.onRefresh = refresh; pane.onCorpGrChange = load;
+            pane.onExcel = () => grid && grid.download('xlsx', `외화_납부세금_환급_${(ymd() || '').replaceAll('-', '')}.xlsx`, { sheetName: '외화납부세금환급' });
+        }
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+    })();
+    </script>
+</div>
+</html>
