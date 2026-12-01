@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<!-- W_JA036I: 외국납부세액 환급신청 (d_ja036i / rd_ja036i.mrd) -->
+<div class="view-container layout-split ja036i-container layout-mobile-stack-container" th:fragment="ja036iView"
+     th:data-initial-ymd="${initialYmd}" th:data-corp-gr="${corpGr}">
+
+    <style>
+        .ja036i-container .btn-input,
+        .ja036i-container .btn-copy,
+        .ja036i-container .btn-delete,
+        .ja036i-container .btn-save { display: none !important; }
+    </style>
+
+    <div class="view-toolbar">
+        <div class="toolbar-left"><div th:replace="~{fragments/tab_header :: toolbarButtons}"></div></div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <div class="filter-bar">
+        <div class="filter-left">
+            <div th:replace="~{fragments/filter/dc_ymd :: filter(label='영업일자')}"></div>
+        </div>
+    </div>
+
+    <div class="layout-split-h split-body" data-split-key="W_JA036I" data-default-ratio="38:62">
+        <div class="split-pane pane-left">
+            <div class="pane-header"><span><i class="fa-solid fa-list"></i> 환급신청 대상 계좌</span></div>
+            <div class="pane-body"><div id="gridJa036i" class="tabulator-aams-grid"></div></div>
+        </div>
+        <div class="split-gutter-h"></div>
+        <div th:replace="~{fragments/report/report_viewer :: reportViewerPane(reportTitle='외국납부세액 환급신청', defaultStatus='계좌를 선택하세요')}"></div>
+    </div>
+
+    <div th:replace="~{fragments/report/report_viewer :: reportMobileModal(modalId='ja036iMobileModal', modalTitle='외국납부세액 환급신청')}"></div>
+
+    <script>
+    (function () {
+        const currentScript = document.currentScript;
+        const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+        if (!pane || pane.dataset.ja036iInitialized === 'true') return;
+        pane.dataset.ja036iInitialized = 'true';
+
+        const viewEl = pane.classList.contains('ja036i-container') ? pane : pane.querySelector('.ja036i-container');
+        const api = '/api/foreignassetmanagement/ja036i';
+        const initialYmd = viewEl ? viewEl.dataset.initialYmd : '';
+        const dddwOptionsMap = { sutak_cd: [] };
+        let grid;
+        let selectedRowData = null;
+        let lastLoadedReportKey = null;
+        let hasSucceededSearch = false;
+
+        const notify = (message, level) => window.showToast && window.showToast(message, level);
+        const corpGr = () => window.resolveCorpGr ? window.resolveCorpGr(pane) : '';
+        const ymd = () => window.getFilterYmd ? window.getFilterYmd(pane, 'YYYY-MM-DD') : '';
+        const formatDate = value => window.formatDateDot ? window.formatDateDot(value) : (value || '').replaceAll('-', '.');
+
+        function restoreToolbarState() {
+            if (window.ButtonRole && typeof window.ButtonRole.setSearchState === 'function') {
+                window.ButtonRole.setSearchState(pane, hasSucceededSearch);
+            }
+        }
+
+        function isMobileView() {
+            return window.AamsReport && typeof window.AamsReport.isMobileView === 'function'
+                ? window.AamsReport.isMobileView(pane)
+                : window.matchMedia('(max-width: 876px)').matches;
+        }
+
+        async function fetchJson(url) {
+            const response = await fetch(url);
+            const body = await response.json().catch(() => null);
+            if (!response.ok || (body && body.success === false)) {
+                throw new Error((body && body.message) || '조회 중 오류가 발생했습니다.');
+            }
+            return body;
+        }
+
+        function reportYmd(data) {
+            return data.haejiYmd ? data.afGyulYmd : ymd();
+        }
+
+        const reportViewer = window.AamsReport && typeof window.AamsReport.bindViewer === 'function'
+            ? window.AamsReport.bindViewer(pane, {
+                reportFile: 'rd_ja036i.mrd',
+                modalId: 'ja036iMobileModal',
+                zoom: 120,
+                grid: () => grid,
+                getCorpGr: corpGr,
+                buildParams: data => ({
+                    ymd: formatDate(reportYmd(data)),
+                    fund_cd: data.fundCd || ''
+                }),
+                getTitle: data => `${data.xxFundCd || data.fundNm || ''} (${data.fundCd || ''}) 외국납부세액 환급신청`,
+                getStatus: (data, params) => `기준일: ${formatDate(params.ymd)}${data.haejiYmd ? ' (해지 계좌 결산일)' : ''}`,
+                getDownloadName: (data, params) => {
+                    const name = (data.xxFundCd || data.fundNm || '').replace(/[\\/:*?"<>|]/g, '_') || '외국납부세액_환급신청';
+                    return `${(params.ymd || '').replaceAll('.', '')}_${name}(${data.fundCd || ''})`;
+                }
+            }) : null;
+
+        function syncReport(row, data, isUserClick) {
+            if (!row || !data) return;
+            selectedRowData = data;
+            if (isMobileView()) {
+                if (isUserClick && reportViewer) reportViewer.openMobile(data);
+                return;
+            }
+            const key = `${corpGr()}_${reportYmd(data)}_${data.fundCd || ''}`;
+            if (lastLoadedReportKey === key) return;
+            lastLoadedReportKey = key;
+            if (reportViewer) reportViewer.loadPreview(data);
+        }
+
+        function initGrid() {
+            grid = new Tabulator(pane.querySelector('#gridJa036i'), {
+                height: '100%',
+                layout: 'fitDataFill',
+                selectableRows: 1,
+                placeholder: '조회된 내역이 없습니다.',
+                columnDefaults: { vertAlign: 'middle', headerHozAlign: 'center', headerSort: false },
+                columns: [
+                    { title: 'No.', formatter: 'rownum', width: 48, hozAlign: 'center', headerSort: false },
+                    { title: '수탁사', field: 'mgCd', width: 130, formatter: cell => (window.f_dddwctl && f_dddwctl.getLabel(dddwOptionsMap, 'sutak_cd', cell.getValue())) || cell.getValue() || '' },
+                    { title: '기준통화', field: 'fundCurrency', width: 82, hozAlign: 'center', headerCssClass: 'col-hdr-blue' },
+                    { title: '펀드번호', field: 'fundCd', width: 100, hozAlign: 'center', headerCssClass: 'col-hdr-green' },
+                    { title: '계좌명', field: 'xxFundCd', minWidth: 190, formatter: cell => cell.getRow().getData().xxFundCd || cell.getRow().getData().fundNm || '' },
+                    { title: '전결산일', field: 'bfGyulYmd', width: 108, hozAlign: 'center', formatter: cell => formatDate(cell.getValue()) },
+                    { title: '전부해지일', field: 'haejiYmd', width: 108, hozAlign: 'center', formatter: cell => formatDate(cell.getValue()), headerCssClass: 'col-hdr-red' }
+                ]
+            });
+            if (typeof setupTabulatorRowSelection === 'function') {
+                setupTabulatorRowSelection(grid, (row, data) => syncReport(row, data, false), { autoSelectFirst: false });
+            }
+            grid.on('rowClick', (event, row) => syncReport(row, row.getData(), event && event.isTrusted !== false));
+        }
+
+        async function loadDddwOptions() {
+            if (!corpGr() || !window.f_dddwctl) return;
+            const results = await f_dddwctl.retrieveMultiple({ sutak_cd: ['sutak_cd', corpGr(), '', 1, ''] });
+            dddwOptionsMap.sutak_cd = results.sutak_cd || [];
+            if (grid) grid.getRows().forEach(row => row.reformat());
+        }
+
+        async function load() {
+            if (!corpGr()) return notify('회사그룹을 확인해 주세요.', 'warning');
+            if (!ymd()) return notify('영업일자를 선택해 주세요.', 'warning');
+            try {
+                lastLoadedReportKey = null;
+                selectedRowData = null;
+                const rows = await fetchJson(`${api}/list?${new URLSearchParams({ corpGr: corpGr(), ymd: ymd() })}`);
+                hasSucceededSearch = true;
+                restoreToolbarState();
+                await grid.setData(rows || []);
+                if (!isMobileView()) {
+                    const firstRow = grid.getRows()[0];
+                    if (firstRow) {
+                        firstRow.select();
+                        syncReport(firstRow, firstRow.getData(), false);
+                    }
+                }
+            } catch (error) {
+                restoreToolbarState();
+                notify(error.message || '조회 중 오류가 발생했습니다.', 'error');
+            }
+        }
+
+        function refresh() {
+            hasSucceededSearch = false;
+            selectedRowData = null;
+            lastLoadedReportKey = null;
+            if (window.safeClearGrid) window.safeClearGrid(grid); else if (grid) grid.clearData();
+            if (reportViewer && typeof reportViewer.clear === 'function') reportViewer.clear();
+            restoreToolbarState();
+        }
+
+        function start() {
+            pane.ibManageData = false;
+            pane.ebNewFalse = true;
+            pane.ebCopyFalse = true;
+            pane.ebDeleteFalse = true;
+            restoreToolbarState();
+            pane.addEventListener('buttonAuthApplied', restoreToolbarState);
+            if (window.initFilterCalendar) window.initFilterCalendar(pane, { initialYmd, corpGr: corpGr() });
+            initGrid();
+            if (window.AamsSplitter && typeof window.AamsSplitter.init === 'function') window.AamsSplitter.init(pane);
+            loadDddwOptions().then(load).catch(error => notify(error.message || '초기 조회 중 오류가 발생했습니다.', 'error'));
+            pane.onSearch = load;
+            pane.onRefresh = refresh;
+            pane.onCorpGrChange = function () { refresh(); loadDddwOptions().then(load).catch(error => notify(error.message, 'error')); };
+            pane.onExcel = function () {
+                if (reportViewer && selectedRowData) reportViewer.exportFormat('excel');
+                else if (grid) grid.download('xlsx', `외국납부세액_환급신청_${(ymd() || '').replaceAll('-', '')}.xlsx`, { sheetName: '환급신청대상' });
+            };
+        }
+
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+    })();
+    </script>
+</div>
+</html>
