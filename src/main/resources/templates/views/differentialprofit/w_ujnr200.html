@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<!--
+    W_UJNR200: 집합투자증권 명세부 출력 (wt_listole)
+    DataWindow / Report:
+      - dw_c: dc_ymd (영업일자)
+      - rb_1 (펀드별, pr='0'), rb_2 (모펀드별, pr='1'), cbx_2 (비거주과표포함, rep='2'/'1')
+      - ole_rd: rd_ujnr200.mrd (tr_ymd, pr, rep, mo_ymd)
+      - eb_direct_retrieve = true, is_init_value = '0'
+-->
+<div class="view-container layout-single ujnr200-container layout-mobile-stack-container"
+     th:fragment="ujnr200View"
+     data-pgm-id="W_UJNR200"
+     th:data-initial-ymd="${initialYmd}"
+     th:data-corp-gr="${corpGr}"
+     style="display: flex; flex-direction: column; height: 100%; width: 100%; overflow: hidden; background-color: #ffffff; position: relative;">
+
+    <style>
+        .ujnr200-container .ujnr200-option-group {
+            display: inline-flex;
+            align-items: center;
+            gap: 12px;
+            margin-left: 8px;
+            padding: 2px 10px;
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            height: 28px;
+            box-sizing: border-box;
+        }
+        .ujnr200-container .ujnr200-opt-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #334155;
+            cursor: pointer;
+            margin: 0;
+            white-space: nowrap;
+        }
+        .ujnr200-container .ujnr200-opt-label input {
+            margin: 0;
+            cursor: pointer;
+        }
+        .ujnr200-container .ujnr200-divider {
+            width: 1px;
+            height: 14px;
+            background: #cbd5e1;
+        }
+        .ujnr200-container .report-container-panel {
+            flex: 1;
+            height: 100%;
+            min-height: 0;
+            padding: 4px;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+        }
+        .ujnr200-container .report-container-panel > .report-card {
+            flex: 1;
+            min-height: 0;
+            width: 100%;
+        }
+    </style>
+
+    <!-- 1. 상단 공통 툴바 -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- 2. 상단 필터바 (영업일자 + 펀드별/모펀드별 라디오 + 비거주과표포함 체크박스 일체 배치) -->
+    <div class="filter-bar">
+        <div class="filter-left">
+            <div th:replace="~{fragments/filter/dc_ymd :: filter(label='영업일자', initialYmd=${initialYmd})}"></div>
+
+            <div class="ujnr200-option-group" role="group" aria-label="출력 구분">
+                <label class="ujnr200-opt-label">
+                    <input type="radio" name="ujnr200Pr" value="0" checked />
+                    <span>펀드별</span>
+                </label>
+                <label class="ujnr200-opt-label">
+                    <input type="radio" name="ujnr200Pr" value="1" />
+                    <span>모펀드별</span>
+                </label>
+                <span class="ujnr200-divider" aria-hidden="true"></span>
+                <label class="ujnr200-opt-label">
+                    <input type="checkbox" id="chkUjnr200Rep" />
+                    <span>비거주과표포함</span>
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3. 메인 리포트 뷰어 -->
+    <div class="report-container-panel">
+        <div th:replace="~{fragments/report/report_viewer :: reportViewerPane(reportTitle='집합투자증권 명세부', defaultStatus='조회 대기 중')}"></div>
+    </div>
+
+    <!-- 모바일 전용 리포트 모달 -->
+    <div th:replace="~{fragments/report/report_viewer :: reportMobileModal(modalId='ujnr200MobileModal', modalTitle='집합투자증권 명세부')}"></div>
+
+    <script th:inline="javascript">
+    (function () {
+        const script = document.currentScript;
+        const pane = script ? (script.closest('.tab-pane') || script.closest('.view-container')) : null;
+        if (!pane) return;
+
+        const initialYmd = /*[[${initialYmd}]]*/ '';
+        const serverCorpGr = /*[[${corpGr}]]*/ '';
+
+        let isInitialized = false;
+        let reportViewer = null;
+
+        function getSelectedPr() {
+            const checked = pane.querySelector('input[name="ujnr200Pr"]:checked');
+            return checked ? checked.value : '0';
+        }
+
+        function getSelectedRep() {
+            const chk = pane.querySelector('#chkUjnr200Rep');
+            return (chk && chk.checked) ? '2' : '1';
+        }
+
+        function calcPrevDayDot(ymdDot) {
+            const digits = String(ymdDot || '').replace(/\D/g, '');
+            if (digits.length < 8) return '';
+            const dt = new Date(
+                parseInt(digits.substring(0, 4), 10),
+                parseInt(digits.substring(4, 6), 10) - 1,
+                parseInt(digits.substring(6, 8), 10)
+            );
+            dt.setDate(dt.getDate() - 1);
+            const y = dt.getFullYear();
+            const m = String(dt.getMonth() + 1).padStart(2, '0');
+            const d = String(dt.getDate()).padStart(2, '0');
+            return `${y}.${m}.${d}`;
+        }
+
+        function setSearchState(searched) {
+            if (window.ButtonRole && typeof window.ButtonRole.setSearchState === 'function') {
+                window.ButtonRole.setSearchState(pane, searched);
+            }
+        }
+
+        function loadReport() {
+            if (!reportViewer) return;
+            const trYmd = (typeof window.getFilterYmd === 'function') ? window.getFilterYmd(pane, 'YYYY.MM.DD') : '';
+            if (!trYmd) {
+                if (window.showToast) window.showToast('영업일자를 입력해주세요.', 'warning');
+                return;
+            }
+            reportViewer.load({});
+            setSearchState(true);
+        }
+
+        function initReportViewer() {
+            const reportEngine = window.AamsReport;
+            if (!reportEngine || typeof reportEngine.bindViewer !== 'function') return;
+
+            reportViewer = reportEngine.bindViewer(pane, {
+                reportFile: 'rd_ujnr200.mrd',
+                modalSelector: '#ujnr200MobileModal',
+                zoom: 120,
+                getCorpGr: function () {
+                    return (typeof window.resolveCorpGr === 'function') ? window.resolveCorpGr(pane) : serverCorpGr;
+                },
+                buildParams: function () {
+                    const trYmd = (typeof window.getFilterYmd === 'function') ? window.getFilterYmd(pane, 'YYYY.MM.DD') : '';
+                    const moYmd = calcPrevDayDot(trYmd);
+                    return {
+                        tr_ymd: trYmd,
+                        pr: getSelectedPr(),
+                        rep: getSelectedRep(),
+                        mo_ymd: moYmd
+                    };
+                },
+                getTitle: function () {
+                    const prText = (getSelectedPr() === '1') ? '모펀드별' : '펀드별';
+                    return `집합투자증권 명세부 (${prText})`;
+                },
+                getStatus: function () {
+                    const trYmd = (typeof window.getFilterYmd === 'function') ? window.getFilterYmd(pane, 'YYYY.MM.DD') : '';
+                    const prText = (getSelectedPr() === '1') ? '모펀드별' : '펀드별';
+                    const repText = (getSelectedRep() === '2') ? ' / 비거주과표포함' : '';
+                    return `영업일자: ${trYmd} (${prText}${repText})`;
+                },
+                getDownloadName: function () {
+                    const ymdClean = (typeof window.getFilterYmd === 'function') ? window.getFilterYmd(pane, 'YYYYMMDD') : '';
+                    return `${ymdClean || ''}_집합투자증권명세부`;
+                }
+            });
+        }
+
+        function bindOptionEvents() {
+            pane.querySelectorAll('input[name="ujnr200Pr"]').forEach(el => {
+                el.addEventListener('change', loadReport);
+            });
+            const chk = pane.querySelector('#chkUjnr200Rep');
+            if (chk) {
+                chk.addEventListener('change', loadReport);
+            }
+        }
+
+        function startInit() {
+            if (isInitialized) return;
+            isInitialized = true;
+
+            if (typeof window.initFilterCalendar === 'function') {
+                window.initFilterCalendar(pane);
+            }
+            initReportViewer();
+            bindOptionEvents();
+
+            pane.onSearch = loadReport;
+
+            pane.onExcel = function () {
+                if (reportViewer) {
+                    reportViewer.exportFormat('excel');
+                }
+            };
+
+            pane.onClear = pane.onRefresh = function () {
+                const ymdEl = pane.querySelector('#filterYmd');
+                if (ymdEl && initialYmd) {
+                    ymdEl.value = initialYmd.replace(/-/g, '.');
+                }
+                const defaultRadio = pane.querySelector('input[name="ujnr200Pr"][value="0"]');
+                if (defaultRadio) defaultRadio.checked = true;
+                const chk = pane.querySelector('#chkUjnr200Rep');
+                if (chk) chk.checked = false;
+
+                if (reportViewer) reportViewer.clear();
+                setSearchState(false);
+
+                if (window.showToast) {
+                    window.showToast('화면이 초기화되었습니다.', 'info');
+                }
+            };
+
+            // PB eb_direct_retrieve = true
+            setTimeout(function () {
+                loadReport();
+            }, 100);
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', startInit);
+        } else {
+            startInit();
+        }
+    })();
+    </script>
+</div>
+</html>

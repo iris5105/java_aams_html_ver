@@ -1,0 +1,1282 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<!--
+    W_JA040A: 손익차등 우선배당율 관리
+    DataWindow:
+      - dw_c: 운용사 (상단 회사그룹 연동)
+      - dw_list: d_ja040a1 (aams.sjm0sm_mc) - 상단 마스터
+      - dw_detail: d_ja040a2 (aams.sjt0sm_mc) - 하단 좌측 상세
+      - dw_1: d_ja040a3 (aams.sjt0sm_mc2) - 하단 우측 선취판매수수료
+      - w_popup_szze180_above: d_szze180_above (우선배당 동일분류 펀드현황 팝업)
+      - eb_direct_retrieve = true
+-->
+<div class="view-container layout-split ja040a-container layout-mobile-stack-container" th:fragment="ja040aView">
+
+    <style>
+        .ja040a-container .ja040a-bottom-split {
+            display: flex;
+            flex: 1;
+            min-height: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            padding: 0;
+            margin: 0;
+        }
+        .ja040a-container .ja040a-sub-pane {
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+            min-width: 0;
+            overflow: hidden;
+            padding: 0;
+        }
+        .ja040a-container .ja040a-sub-pane .sub-grid-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-shrink: 0;
+        }
+        .ja040a-container .ja040a-sub-pane .grid-table-wrapper {
+            flex: 1;
+            min-height: 0;
+            width: 100%;
+            position: relative;
+            overflow: hidden;
+        }
+        .ja040a-container .btn-sub-close {
+            height: 24px;
+            padding: 0 8px;
+            font-size: 11px;
+            font-weight: 600;
+            border-radius: 3px;
+            border: 1px solid #cbd5e1;
+            background: #ffffff;
+            color: #334155;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .ja040a-above-modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 10600;
+            background: rgba(15, 23, 42, 0.48);
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+        .ja040a-above-modal.open {
+            display: flex;
+        }
+        .ja040a-above-dialog {
+            width: min(960px, 95vw);
+            height: min(600px, 85vh);
+            background: #ffffff;
+            border-radius: 6px;
+            border: 1px solid #cbd5e1;
+            box-shadow: 0 20px 30px -10px rgba(0, 0, 0, 0.35);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .ja040a-above-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            height: 38px;
+            padding: 0 12px;
+            background: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
+            font-size: 13px;
+            font-weight: 700;
+            color: #1e293b;
+        }
+        .ja040a-above-body {
+            flex: 1;
+            min-height: 0;
+            padding: 8px;
+        }
+    </style>
+
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <div class="filter-bar">
+        <div class="filter-left">
+            <div th:replace="~{fragments/filter/corp_filter :: corpFilter(dddwId='CORP_GR', seq=1, label='운용사')}"></div>
+        </div>
+    </div>
+
+    <div class="layout-split-v split-body layout-mobile-stack"
+         data-split-key="W_JA040A_V" data-default-ratio="52:48">
+
+        <!-- 상단: 마스터 그리드 (d_ja040a1) -->
+        <div class="pane-top master-section aams-grid-frame-owner">
+            <div class="pane-header" style="display:flex; justify-content:space-between; align-items:center;">
+                <span><i class="fa-solid fa-layer-group"></i> 손익차등 펀드 목록</span>
+                <span id="ja040aMasterCount" style="font-size:11px; color:#64748b; font-weight:500;">0건</span>
+            </div>
+            <div class="pane-body">
+                <div id="gridJa040aMaster" class="tabulator-aams-grid" style="height:100%; width:100%;"></div>
+            </div>
+        </div>
+
+        <!-- 하단: 좌측 상세(d_ja040a2) + 우측 선취판매수수료(d_ja040a3) -->
+        <div class="pane-bottom detail-section" style="padding:0;">
+            <div class="layout-split-h split-body layout-mobile-stack ja040a-bottom-split"
+                 data-split-key="W_JA040A_H" data-default-ratio="58:42">
+
+                <!-- 하단 좌측: 우선배분율/한도 상세 -->
+                <div class="pane-left ja040a-sub-pane aams-grid-frame-owner" id="ja040aDetailPane">
+                    <div class="sub-grid-header">
+                        <span class="sub-title"><i class="fa-solid fa-percent"></i> 우선배분 기준 및 한도</span>
+                        <div th:replace="~{fragments/grid/detail_nav :: detailNav(targetGrid='#gridJa040aDetail', fileName='우선배분_기준및한도', buttons='0011111001')}"></div>
+                    </div>
+                    <div class="grid-table-wrapper">
+                        <div id="gridJa040aDetail" class="tabulator-aams-grid" style="height:100%; width:100%;"></div>
+                    </div>
+                </div>
+
+                <!-- 하단 우측: 선취판매 수수료 -->
+                <div class="pane-right ja040a-sub-pane aams-grid-frame-owner" id="ja040aPrepanPane">
+                    <div class="sub-grid-header">
+                        <span class="sub-title"><i class="fa-solid fa-coins"></i> 선취판매 수수료</span>
+                        <div th:replace="~{fragments/grid/detail_nav :: detailNav(targetGrid='#gridJa040aPrepan', fileName='선취판매_수수료', buttons='0011111001')}"></div>
+                    </div>
+                    <div class="grid-table-wrapper">
+                        <div id="gridJa040aPrepan" class="tabulator-aams-grid" style="height:100%; width:100%;"></div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- 우선배당 동일분류 펀드현황 팝업 모달 (w_popup_szze180_above) -->
+    <div id="modalJa040aAbove" class="ja040a-above-modal" role="dialog" aria-modal="true" aria-label="우선배당 동일분류 펀드현황">
+        <div class="ja040a-above-dialog">
+            <div class="ja040a-above-header">
+                <span><i class="fa-solid fa-table-list text-primary"></i> 우선배당 동일분류 펀드현황</span>
+                <button type="button" id="btnCloseJa040aAbove" class="btn-sub-close" title="닫기">
+                    <i class="fa-solid fa-xmark"></i> 닫기
+                </button>
+            </div>
+            <div class="ja040a-above-body">
+                <div id="gridJa040aAbove" class="tabulator-aams-grid" style="height:100%; width:100%;"></div>
+            </div>
+        </div>
+    </div>
+
+    <script th:inline="javascript">
+    (function () {
+        const script = document.currentScript;
+        const pane = script && (script.closest('.tab-pane') || script.closest('.view-container'));
+        if (!pane) return;
+
+        const api = '/api/differentialprofit/ja040a';
+        const workDate = /*[[${workDate}]]*/ '';
+
+        let initialized = false;
+        let masterGrid = null;
+        let detailGrid = null;
+        let prepanGrid = null;
+        let aboveGrid = null;
+
+        let masterCud = null;
+        let detailCud = null;
+        let prepanCud = null;
+
+        let lastLoadedMcKey = null;
+        let currentMasterRowData = null;
+        let currentDetailRowData = null;
+        let hasSucceededSearch = false;
+
+        const dddwMap = {
+            above_gb: [],
+            above_yn: [],
+            currency: [],
+            corp_gr: [],
+            b0313_yn: [
+                { cd: 'N', dscr: '안함' },
+                { cd: 'Y', dscr: '연속이월' },
+                { cd: 'B', dscr: '분기이월' }
+            ]
+        };
+
+        const notify = (msg, level) => { if (window.showToast) window.showToast(msg, level); };
+        const corpGr = () => {
+            const sel = pane.querySelector('#filterCorpGr');
+            if (sel && sel.value) return sel.value.trim();
+            return window.resolveCorpGr ? window.resolveCorpGr(pane) : '';
+        };
+
+        function formatNum(val, decimals) {
+            if (val === null || val === undefined || val === '') return '';
+            const num = Number(val);
+            if (!Number.isFinite(num)) return '';
+            return num.toLocaleString('ko-KR', {
+                minimumFractionDigits: decimals,
+                maximumFractionDigits: decimals
+            });
+        }
+
+        function formatDateDot(val) {
+            if (!val) return '';
+            if (window.formatDateDot) return window.formatDateDot(val);
+            return String(val).replace(/-/g, '.');
+        }
+
+        function setNavGroupEnabled(paneSelector, enabled) {
+            const group = pane.querySelector(`${paneSelector} .grid-nav-group`);
+            if (!group) return;
+            group.querySelectorAll('.btn-grid-nav').forEach(btn => {
+                if (window.ButtonRole && typeof window.ButtonRole._setElementEnabled === 'function') {
+                    window.ButtonRole._setElementEnabled(btn, enabled);
+                } else {
+                    btn.disabled = !enabled;
+                    btn.classList.toggle('disabled', !enabled);
+                }
+            });
+        }
+
+        function syncToolbarState() {
+            if (window.ButtonRole && typeof window.ButtonRole.setSearchState === 'function') {
+                window.ButtonRole.setSearchState(pane, hasSucceededSearch);
+            }
+            const hasMaster = !!(currentMasterRowData && currentMasterRowData.mcCode && !currentMasterRowData.isDeleted);
+            const detailCount = detailGrid
+                ? detailGrid.getRows().filter(r => { const d = r.getData(); return d && !d.isDeleted; }).length
+                : 0;
+
+            // PB w_ja040a.srw: dw_detail은 마스터 선택 시 활성화, dw_1(선취판매수수료)은 dw_detail.rowcount() > 0일 때만 활성화
+            setNavGroupEnabled('#ja040aDetailPane', hasMaster);
+            setNavGroupEnabled('#ja040aPrepanPane', hasMaster && detailCount > 0);
+        }
+
+        function dddwCol(field, title, width, dictKey, editableFn, extra) {
+            return Object.assign({
+                title: title,
+                field: field,
+                width: width,
+                hozAlign: 'left',
+                headerHozAlign: 'center',
+                editor: 'list',
+                editable: editableFn || (cell => !cell.getRow().getData().isDeleted),
+                editorParams: () => ({
+                    values: window.f_dddwctl ? window.f_dddwctl.getOptions(dddwMap, dictKey) : [],
+                    itemFormatter: window.f_dddwctl ? window.f_dddwctl.get2ColItemFormatter() : undefined
+                }),
+                formatter: cell => (window.f_dddwctl && window.f_dddwctl.getLabel(dddwMap, dictKey, cell.getValue())) || cell.getValue() || '',
+                cellClick: window.aamsCellEdit || null
+            }, extra || {});
+        }
+
+        function openCodeSearch(columnNm, addWhere, initialVal, onSelect) {
+            if (!window.DynamicCodeSearch || typeof window.DynamicCodeSearch.openModal !== 'function') {
+                notify('코드검색 모듈을 찾을 수 없습니다.', 'error');
+                return;
+            }
+            window.DynamicCodeSearch.openModal({
+                columnNm: columnNm,
+                seq: 1,
+                corpGr: corpGr(),
+                initialKeyword: initialVal || '',
+                addWhere: addWhere || '',
+                onSelect: onSelect
+            });
+        }
+
+        function initMasterGrid() {
+            const el = pane.querySelector('#gridJa040aMaster');
+            if (!el || masterGrid) return;
+
+            masterGrid = new Tabulator(el, {
+                height: '100%',
+                layout: 'fitDataFill',
+                selectableRows: 1,
+                editTriggerEvent: 'click',
+                dataLoader: false,
+                columns: [
+                    {
+                        title: 'No.',
+                        headerSort: false,
+                        width: 45,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        formatter: cell => {
+                            const pos = cell.getRow().getPosition(true);
+                            return pos > 0 ? pos : '';
+                        }
+                    },
+                    dddwCol('aboveYn', '배분<br>순서', 75, 'above_yn', null, {
+                        hozAlign: 'center',
+                        headerCssClass: 'col-hdr-blue',
+                        cssClass: 'cell-text-blue',
+                        cellEdited: cell => { if (masterCud) masterCud.markUpdated(cell.getRow()); }
+                    }),
+                    {
+                        title: '펀드코드',
+                        field: 'fundCd',
+                        width: 90,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-green',
+                        editor: 'input',
+                        editable: cell => !cell.getRow().getData().isDeleted,
+                        cellClick: window.aamsCellEdit || null,
+                        cellEdited: cell => { if (masterCud) masterCud.markUpdated(cell.getRow()); }
+                    },
+                    {
+                        title: '',
+                        field: 'p_xx_fund_cd',
+                        width: 34,
+                        minWidth: 34,
+                        maxWidth: 34,
+                        hozAlign: 'center',
+                        headerSort: false,
+                        resizable: false,
+                        formatter: () => '<button type="button" class="btn-grid-addon btn-search" title="펀드 검색"><i class="fa-solid fa-magnifying-glass"></i></button>',
+                        cellClick: (e, cell) => {
+                            e.stopPropagation();
+                            const row = cell.getRow();
+                            const d = row.getData();
+                            if (!d || d.isDeleted) return;
+                            openCodeSearch('fund_cd', 'nvl(mc_code,fund_cd) != fund_cd', d.fundCd, (code, name) => {
+                                row.update({ fundCd: code, xxFundCd: name, fundNm: name });
+                                if (masterCud) masterCud.markUpdated(row);
+                            });
+                        }
+                    },
+                    {
+                        title: '손익차등펀드명',
+                        field: 'xxFundCd',
+                        width: 220,
+                        hozAlign: 'left',
+                        headerHozAlign: 'center'
+                    },
+                    {
+                        title: '운용펀드',
+                        field: 'mcCode',
+                        width: 90,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        editor: 'input',
+                        editable: cell => !cell.getRow().getData().isDeleted,
+                        cellClick: window.aamsCellEdit || null,
+                        cellEdited: cell => { if (masterCud) masterCud.markUpdated(cell.getRow()); }
+                    },
+                    {
+                        title: '',
+                        field: 'p_xx_mc_code',
+                        width: 34,
+                        minWidth: 34,
+                        maxWidth: 34,
+                        hozAlign: 'center',
+                        headerSort: false,
+                        resizable: false,
+                        formatter: () => '<button type="button" class="btn-grid-addon btn-search" title="운용펀드 검색"><i class="fa-solid fa-magnifying-glass"></i></button>',
+                        cellClick: (e, cell) => {
+                            e.stopPropagation();
+                            const row = cell.getRow();
+                            const d = row.getData();
+                            if (!d || d.isDeleted) return;
+                            openCodeSearch('mc_fund_cd', 'mc_code is not null and mc_code=fund_cd and haeji_ymd is null', d.mcCode, (code, name, rowData) => {
+                                row.update({
+                                    mcCode: code,
+                                    xxMcCode: name,
+                                    fstSeoljYmd: (rowData && (rowData.fstSeoljYmd || rowData.fst_seolj_ymd)) || d.fstSeoljYmd
+                                });
+                                if (masterCud) masterCud.markUpdated(row);
+                            });
+                        }
+                    },
+                    {
+                        title: '운용펀드명',
+                        field: 'xxMcCode',
+                        width: 220,
+                        hozAlign: 'left',
+                        headerHozAlign: 'center'
+                    },
+                    dddwCol('aboveGb', '우선배분<br>계산분류', 170, 'above_gb', null, {
+                        cellDblClick: (e, cell) => {
+                            const val = cell.getValue();
+                            if (val) openAbovePopup(val);
+                        },
+                        cellEdited: cell => {
+                            const row = cell.getRow();
+                            const val = cell.getValue();
+                            const mcCode = row.getData().mcCode;
+                            if (masterCud) masterCud.markUpdated(row);
+                            if (mcCode) {
+                                masterGrid.getRows().forEach(r => {
+                                    if (r !== row && r.getData().mcCode === mcCode && !r.getData().isDeleted) {
+                                        r.update({ aboveGb: val });
+                                        if (masterCud) masterCud.markUpdated(r);
+                                    }
+                                });
+                            }
+                        }
+                    }),
+                    {
+                        title: '목표수익기준<br>설정금액',
+                        field: 'seoljAek',
+                        width: 115,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: cell => !cell.getRow().getData().isDeleted,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatNum(cell.getValue(), 0),
+                        cellEdited: cell => { if (masterCud) masterCud.markUpdated(cell.getRow()); }
+                    },
+                    {
+                        title: '이익출금한도<br>(목표)율(%)',
+                        field: 'iikHandoPer',
+                        width: 100,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-blue',
+                        cssClass: 'cell-text-blue',
+                        editor: 'number',
+                        editable: cell => !cell.getRow().getData().isDeleted,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatNum(cell.getValue(), 2),
+                        cellEdited: cell => { if (masterCud) masterCud.markUpdated(cell.getRow()); }
+                    },
+                    {
+                        title: '우선배분초과<br>수익비중(%)',
+                        field: 'overPer',
+                        width: 100,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: cell => !cell.getRow().getData().isDeleted,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatNum(cell.getValue(), 2),
+                        cellEdited: cell => { if (masterCud) masterCud.markUpdated(cell.getRow()); }
+                    },
+                    dddwCol('b0313Yn', '우선배분<br>부족분이월', 95, 'b0313_yn', null, {
+                        hozAlign: 'center',
+                        headerCssClass: 'col-hdr-red',
+                        cssClass: 'cell-text-red',
+                        cellEdited: cell => {
+                            const row = cell.getRow();
+                            const val = cell.getValue();
+                            const mcCode = row.getData().mcCode;
+                            if (masterCud) masterCud.markUpdated(row);
+                            if (mcCode) {
+                                masterGrid.getRows().forEach(r => {
+                                    if (r !== row && r.getData().mcCode === mcCode && !r.getData().isDeleted) {
+                                        r.update({ b0313Yn: val });
+                                        if (masterCud) masterCud.markUpdated(r);
+                                    }
+                                });
+                            }
+                        }
+                    }),
+                    {
+                        title: '전결산일',
+                        field: 'bfGyulYmd',
+                        width: 90,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        formatter: cell => formatDateDot(cell.getValue())
+                    },
+                    {
+                        title: '다음결산일',
+                        field: 'afGyulYmd',
+                        width: 90,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        formatter: cell => formatDateDot(cell.getValue())
+                    },
+                    {
+                        title: '전부해지<br>확정분배금',
+                        field: 'haejiFixAek',
+                        width: 110,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: cell => !cell.getRow().getData().isDeleted,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatNum(cell.getValue(), 0),
+                        cellEdited: cell => { if (masterCud) masterCud.markUpdated(cell.getRow()); }
+                    },
+                    {
+                        title: '특이사항',
+                        field: 'specialNote',
+                        width: 220,
+                        hozAlign: 'left',
+                        headerHozAlign: 'center',
+                        editor: 'input',
+                        editable: cell => !cell.getRow().getData().isDeleted,
+                        cellClick: window.aamsCellEdit || null,
+                        cellEdited: cell => { if (masterCud) masterCud.markUpdated(cell.getRow()); }
+                    }
+                ]
+            });
+
+            masterGrid.on('rowClick', (e, row) => {
+                syncSubGrids(row);
+            });
+
+            masterGrid.on('tableBuilt', () => {
+                if (window.AamsGridCudManager) {
+                    masterCud = new window.AamsGridCudManager(masterGrid, {
+                        keyFields: ['corpGr', 'origFundCd', 'origMcCode']
+                    });
+                }
+                loadMasterData();
+            });
+        }
+
+        function initDetailGrid() {
+            const el = pane.querySelector('#gridJa040aDetail');
+            if (!el || detailGrid) return;
+
+            detailGrid = new Tabulator(el, {
+                height: '100%',
+                layout: 'fitDataFill',
+                selectableRows: 1,
+                editTriggerEvent: 'click',
+                dataLoader: false,
+                columns: [
+                    {
+                        title: 'No.',
+                        headerSort: false,
+                        width: 45,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        formatter: cell => {
+                            const pos = cell.getRow().getPosition(true);
+                            return pos > 0 ? pos : '';
+                        }
+                    },
+                    {
+                        title: '적용시작일',
+                        field: 'jekyoYmd',
+                        width: 95,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        editor: window.aamsDateEditor || 'input',
+                        editable: cell => !cell.getRow().getData().isDeleted,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatDateDot(cell.getValue()),
+                        cellEdited: cell => {
+                            if (window.aamsValidateDateCell && !window.aamsValidateDateCell(cell, detailGrid)) return;
+                            if (detailCud) detailCud.markUpdated(cell.getRow());
+                        }
+                    },
+                    {
+                        title: '',
+                        field: 'p_dd_jekyo_ymd',
+                        width: 34,
+                        minWidth: 34,
+                        maxWidth: 34,
+                        hozAlign: 'center',
+                        headerSort: false,
+                        resizable: false,
+                        formatter: () => '<button type="button" class="btn-grid-addon btn-cal" title="날짜 선택"><i class="fa-regular fa-calendar-days"></i></button>',
+                        cellClick: (e, cell) => {
+                            e.stopPropagation();
+                            const row = cell.getRow();
+                            const d = row.getData();
+                            if (!d || d.isDeleted) return;
+                            if (!window.AamsCalendar || !window.AamsCalendar.openDatePicker) return;
+                            window.AamsCalendar.openDatePicker({
+                                anchorEl: cell.getElement(),
+                                initialYmd: d.jekyoYmd || '',
+                                format: 'dash',
+                                onSelect: selected => {
+                                    row.update({ jekyoYmd: selected });
+                                    if (detailCud) detailCud.markUpdated(row);
+                                }
+                            });
+                        }
+                    },
+                    {
+                        title: '1순위<br>기준금리(%)',
+                        field: 'basePer',
+                        width: 95,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: cell => !cell.getRow().getData().isDeleted,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatNum(cell.getValue(), 5),
+                        cellEdited: cell => { if (detailCud) detailCud.markUpdated(cell.getRow()); }
+                    },
+                    {
+                        title: '1순위<br>배분한도(%)',
+                        field: 'handoPer1',
+                        width: 95,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: cell => !cell.getRow().getData().isDeleted,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatNum(cell.getValue(), 5),
+                        cellEdited: cell => { if (detailCud) detailCud.markUpdated(cell.getRow()); }
+                    },
+                    {
+                        title: '2순위<br>기준금리(%)',
+                        field: 'basePer2',
+                        width: 95,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: cell => !cell.getRow().getData().isDeleted,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatNum(cell.getValue(), 5),
+                        cellEdited: cell => { if (detailCud) detailCud.markUpdated(cell.getRow()); }
+                    },
+                    {
+                        title: '2순위<br>배분한도(%)',
+                        field: 'handoPer2',
+                        width: 95,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: cell => !cell.getRow().getData().isDeleted,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatNum(cell.getValue(), 5),
+                        cellEdited: cell => { if (detailCud) detailCud.markUpdated(cell.getRow()); }
+                    },
+                    dddwCol('currency', '적용금액<br>통화', 80, 'currency', null, {
+                        hozAlign: 'center',
+                        cellEdited: cell => { if (detailCud) detailCud.markUpdated(cell.getRow()); }
+                    }),
+                    {
+                        title: '적용금액<br>(적용통화)',
+                        field: 'jekyoAek',
+                        width: 110,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: cell => !cell.getRow().getData().isDeleted,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatNum(cell.getValue(), 2),
+                        cellEdited: cell => { if (detailCud) detailCud.markUpdated(cell.getRow()); }
+                    },
+                    {
+                        title: 'ABCP 해당액<br>(적용통화)',
+                        field: 'abcpAek',
+                        width: 110,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: cell => !cell.getRow().getData().isDeleted,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatNum(cell.getValue(), 2),
+                        cellEdited: cell => { if (detailCud) detailCud.markUpdated(cell.getRow()); }
+                    },
+                    {
+                        title: '추가배분액<br>(원화)',
+                        field: 'addAek',
+                        width: 110,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: cell => !cell.getRow().getData().isDeleted,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatNum(cell.getValue(), 0),
+                        cellEdited: cell => { if (detailCud) detailCud.markUpdated(cell.getRow()); }
+                    }
+                ]
+            });
+
+            detailGrid.on('rowClick', (e, row) => {
+                currentDetailRowData = row.getData();
+            });
+
+            detailGrid.on('tableBuilt', () => {
+                if (window.AamsGridCudManager) {
+                    detailCud = new window.AamsGridCudManager(detailGrid, {
+                        keyFields: ['corpGr', 'mcCode', 'origJekyoYmd']
+                    });
+                }
+            });
+        }
+
+        function initPrepanGrid() {
+            const el = pane.querySelector('#gridJa040aPrepan');
+            if (!el || prepanGrid) return;
+
+            prepanGrid = new Tabulator(el, {
+                height: '100%',
+                layout: 'fitDataFill',
+                selectableRows: 1,
+                editTriggerEvent: 'click',
+                dataLoader: false,
+                columns: [
+                    {
+                        title: 'No.',
+                        headerSort: false,
+                        width: 45,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        formatter: cell => {
+                            const pos = cell.getRow().getPosition(true);
+                            return pos > 0 ? pos : '';
+                        }
+                    },
+                    {
+                        title: '적용시작일',
+                        field: 'jekyoYmd',
+                        width: 95,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        editor: window.aamsDateEditor || 'input',
+                        editable: cell => !cell.getRow().getData().isDeleted,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatDateDot(cell.getValue()),
+                        cellEdited: cell => {
+                            if (window.aamsValidateDateCell && !window.aamsValidateDateCell(cell, prepanGrid)) return;
+                            const val = String(cell.getValue() || '').replace(/\D/g, '');
+                            const base = String(workDate || '').replace(/\D/g, '');
+                            if (val.length === 8 && base.length === 8 && val < base) {
+                                notify('적용시작일이 당일 이전입니다.', 'warning');
+                            }
+                            if (prepanCud) prepanCud.markUpdated(cell.getRow());
+                        }
+                    },
+                    {
+                        title: '',
+                        field: 'p_dd_jekyo_ymd',
+                        width: 34,
+                        minWidth: 34,
+                        maxWidth: 34,
+                        hozAlign: 'center',
+                        headerSort: false,
+                        resizable: false,
+                        formatter: () => '<button type="button" class="btn-grid-addon btn-cal" title="날짜 선택"><i class="fa-regular fa-calendar-days"></i></button>',
+                        cellClick: (e, cell) => {
+                            e.stopPropagation();
+                            const row = cell.getRow();
+                            const d = row.getData();
+                            if (!d || d.isDeleted) return;
+                            if (!window.AamsCalendar || !window.AamsCalendar.openDatePicker) return;
+                            window.AamsCalendar.openDatePicker({
+                                anchorEl: cell.getElement(),
+                                initialYmd: d.jekyoYmd || '',
+                                format: 'dash',
+                                onSelect: selected => {
+                                    const val = String(selected || '').replace(/\D/g, '');
+                                    const base = String(workDate || '').replace(/\D/g, '');
+                                    if (val.length === 8 && base.length === 8 && val < base) {
+                                        notify('적용시작일이 당일 이전입니다.', 'warning');
+                                    }
+                                    row.update({ jekyoYmd: selected });
+                                    if (prepanCud) prepanCud.markUpdated(row);
+                                }
+                            });
+                        }
+                    },
+                    {
+                        title: '선취펀드',
+                        field: 'fundCd',
+                        width: 90,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        editor: 'input',
+                        editable: cell => !cell.getRow().getData().isDeleted,
+                        cellClick: window.aamsCellEdit || null,
+                        cellEdited: cell => { if (prepanCud) prepanCud.markUpdated(cell.getRow()); }
+                    },
+                    {
+                        title: '',
+                        field: 'p_xx_fund_cd',
+                        width: 34,
+                        minWidth: 34,
+                        maxWidth: 34,
+                        hozAlign: 'center',
+                        headerSort: false,
+                        resizable: false,
+                        formatter: () => '<button type="button" class="btn-grid-addon btn-search" title="선취펀드 검색"><i class="fa-solid fa-magnifying-glass"></i></button>',
+                        cellClick: (e, cell) => {
+                            e.stopPropagation();
+                            const row = cell.getRow();
+                            const d = row.getData();
+                            if (!d || d.isDeleted || !currentMasterRowData || !currentMasterRowData.mcCode) return;
+                            const mc = currentMasterRowData.mcCode.replace(/'/g, "''");
+                            openCodeSearch('fund_cd', `t1.mc_code = '${mc}' And t1.fund_cd != t1.mc_code`, d.fundCd, (code, name) => {
+                                row.update({ fundCd: code, xxFundCd: name, fundNm: name });
+                                if (prepanCud) prepanCud.markUpdated(row);
+                            });
+                        }
+                    },
+                    {
+                        title: '선취펀드명',
+                        field: 'xxFundCd',
+                        width: 210,
+                        hozAlign: 'left',
+                        headerHozAlign: 'center'
+                    },
+                    {
+                        title: '선취판매<br>수수료(원화)',
+                        field: 'prepanSusu',
+                        width: 115,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: cell => !cell.getRow().getData().isDeleted,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatNum(cell.getValue(), 0),
+                        cellEdited: cell => { if (prepanCud) prepanCud.markUpdated(cell.getRow()); }
+                    }
+                ]
+            });
+
+            prepanGrid.on('tableBuilt', () => {
+                if (window.AamsGridCudManager) {
+                    prepanCud = new window.AamsGridCudManager(prepanGrid, {
+                        keyFields: ['corpGr', 'origFundCd', 'mcCode', 'origJekyoYmd']
+                    });
+                }
+            });
+        }
+
+        async function loadDddwOptions() {
+            const cGr = corpGr();
+            if (!cGr || !window.f_dddwctl) return;
+            try {
+                const results = await window.f_dddwctl.retrieveMultiple({
+                    above_gb: ['above_gb', cGr, '', 1, ''],
+                    above_yn: ['above_yn', cGr, '', 1, ''],
+                    currency: ['currency', cGr, '', 1, ''],
+                    corp_gr: ['corp_gr', cGr, '', 1, "substrb(company_name,1,1) != '*'"]
+                });
+                if (results.above_gb) {
+                    dddwMap.above_gb = results.above_gb.filter(item => String(item.cd) !== '12');
+                }
+                if (results.above_yn) dddwMap.above_yn = results.above_yn;
+                if (results.currency) dddwMap.currency = results.currency;
+                if (results.corp_gr) dddwMap.corp_gr = results.corp_gr;
+            } catch (e) {
+                console.warn('[W_JA040A] DDDW 로드 실패:', e);
+            }
+        }
+
+        async function loadMasterData() {
+            if (!masterGrid) return;
+            const cGr = corpGr();
+            if (!cGr) {
+                notify('회사그룹 정보를 확인할 수 없습니다.', 'warning');
+                return;
+            }
+
+            try {
+                const res = await fetch(`${api}/master?corpGr=${encodeURIComponent(cGr)}`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+
+                lastLoadedMcKey = null;
+                currentMasterRowData = null;
+                currentDetailRowData = null;
+                if (detailGrid) detailGrid.clearData();
+                if (prepanGrid) prepanGrid.clearData();
+
+                await masterGrid.setData(data || []);
+                if (masterCud) masterCud.reset();
+
+                const cntEl = pane.querySelector('#ja040aMasterCount');
+                if (cntEl) cntEl.textContent = `${(data || []).length}건`;
+
+                hasSucceededSearch = true;
+
+                const rows = masterGrid.getRows();
+                if (rows.length > 0) {
+                    masterGrid.deselectRow();
+                    rows[0].select();
+                    await syncSubGrids(rows[0]);
+                } else {
+                    syncToolbarState();
+                }
+            } catch (err) {
+                console.error('[W_JA040A] 마스터 조회 오류:', err);
+                notify('조회 중 오류가 발생했습니다.', 'error');
+            }
+        }
+
+        async function syncSubGrids(row) {
+            if (!row) return;
+            const d = row.getData();
+            if (!d || d.isDeleted) return;
+
+            currentMasterRowData = d;
+            syncToolbarState();
+
+            const cGr = d.corpGr || corpGr();
+            const mcCode = (d.mcCode || '').trim();
+            if (!mcCode) {
+                lastLoadedMcKey = null;
+                if (detailGrid) detailGrid.clearData();
+                if (prepanGrid) prepanGrid.clearData();
+                return;
+            }
+
+            const key = `${cGr}_${mcCode}`;
+            if (lastLoadedMcKey === key) return;
+            lastLoadedMcKey = key;
+
+            try {
+                const [detRes, preRes] = await Promise.all([
+                    fetch(`${api}/detail?corpGr=${encodeURIComponent(cGr)}&mcCode=${encodeURIComponent(mcCode)}`),
+                    fetch(`${api}/prepan?corpGr=${encodeURIComponent(cGr)}&mcCode=${encodeURIComponent(mcCode)}`)
+                ]);
+                const detData = detRes.ok ? await detRes.json() : [];
+                const preData = preRes.ok ? await preRes.json() : [];
+
+                if (detailGrid) {
+                    await detailGrid.setData(detData);
+                    if (detailCud) detailCud.reset();
+                    const dRows = detailGrid.getRows();
+                    if (dRows.length > 0) {
+                        detailGrid.deselectRow();
+                        dRows[0].select();
+                        currentDetailRowData = dRows[0].getData();
+                    } else {
+                        currentDetailRowData = null;
+                    }
+                }
+                if (prepanGrid) {
+                    await prepanGrid.setData(preData);
+                    if (prepanCud) prepanCud.reset();
+                }
+                syncToolbarState();
+            } catch (err) {
+                console.error('[W_JA040A] 상세 조회 오류:', err);
+                notify('상세 조회 중 오류가 발생했습니다.', 'error');
+            }
+        }
+
+        function addMasterRow() {
+            if (!masterGrid) return;
+            const rowObj = {
+                corpGr: corpGr(),
+                aboveGb: '11',
+                aboveYn: '2',
+                b0313Yn: 'Y',
+                y365: 'N',
+                isNew: true,
+                rowStatus: 'C'
+            };
+            if (masterCud) {
+                masterCud.addRow(rowObj, true);
+            } else {
+                masterGrid.addRow(rowObj, true);
+            }
+        }
+
+        function addDetailRow() {
+            if (!detailGrid || !currentMasterRowData || !currentMasterRowData.mcCode) {
+                notify('상단 마스터 행을 먼저 선택하세요.', 'warning');
+                return;
+            }
+            const existingCount = detailGrid.getRows().filter(r => !r.getData().isDeleted).length;
+            const defaultYmd = existingCount === 0
+                ? (currentMasterRowData.fstSeoljYmd || workDate)
+                : workDate;
+
+            const rowObj = {
+                corpGr: corpGr(),
+                mcCode: currentMasterRowData.mcCode,
+                jekyoYmd: defaultYmd,
+                isNew: true,
+                rowStatus: 'C'
+            };
+            if (detailCud) {
+                detailCud.addRow(rowObj, true);
+            } else {
+                detailGrid.addRow(rowObj, true);
+            }
+        }
+
+        function addPrepanRow() {
+            if (!prepanGrid || !currentMasterRowData || !currentMasterRowData.mcCode) {
+                notify('상단 마스터 행을 먼저 선택하세요.', 'warning');
+                return;
+            }
+            const defaultYmd = (currentDetailRowData && currentDetailRowData.jekyoYmd)
+                ? currentDetailRowData.jekyoYmd
+                : workDate;
+
+            const rowObj = {
+                corpGr: corpGr(),
+                mcCode: currentMasterRowData.mcCode,
+                jekyoYmd: defaultYmd,
+                isNew: true,
+                rowStatus: 'C'
+            };
+            if (prepanCud) {
+                prepanCud.addRow(rowObj, true);
+            } else {
+                prepanGrid.addRow(rowObj, true);
+            }
+        }
+
+        function deleteSelectedFrom(targetGrid, targetCud) {
+            if (!targetGrid) return;
+            const sel = targetGrid.getSelectedRows();
+            if (!sel || sel.length === 0) {
+                notify('삭제할 행을 선택하세요.', 'warning');
+                return;
+            }
+            if (targetCud) {
+                targetCud.markDeleted(sel[0]);
+            } else {
+                sel[0].delete();
+            }
+        }
+
+        async function saveAll() {
+            const masterList = masterCud ? masterCud.getChangedRows() : [];
+            const detailList = detailCud ? detailCud.getChangedRows() : [];
+            const prepanList = prepanCud ? prepanCud.getChangedRows() : [];
+
+            if (masterList.length === 0 && detailList.length === 0 && prepanList.length === 0) {
+                notify('변경된 내역이 없습니다.', 'info');
+                return;
+            }
+
+            try {
+                const res = await fetch(`${api}/save`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        corpGr: corpGr(),
+                        masterList: masterList,
+                        detailList: detailList,
+                        prepanList: prepanList
+                    })
+                });
+                const json = await res.json();
+                if (!res.ok || !json.success) {
+                    throw new Error(json.message || '저장에 실패했습니다.');
+                }
+                notify('저장되었습니다.', 'success');
+                lastLoadedMcKey = null;
+                await loadMasterData();
+            } catch (err) {
+                console.error('[W_JA040A] 저장 오류:', err);
+                notify(err.message || '저장 중 오류가 발생했습니다.', 'error');
+            }
+        }
+
+        async function openAbovePopup(aboveGb) {
+            const modal = pane.querySelector('#modalJa040aAbove');
+            const gridEl = pane.querySelector('#gridJa040aAbove');
+            if (!modal || !gridEl) return;
+
+            modal.classList.add('open');
+
+            if (!aboveGrid) {
+                aboveGrid = new Tabulator(gridEl, {
+                    height: '100%',
+                    layout: 'fitDataFill',
+                    dataLoader: false,
+                    columns: [
+                        {
+                            title: 'No.',
+                            width: 45,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            formatter: cell => cell.getRow().getPosition(true) || ''
+                        },
+                        {
+                            title: '회사코드',
+                            field: 'corpGr',
+                            width: 150,
+                            hozAlign: 'left',
+                            headerHozAlign: 'center',
+                            formatter: cell => (window.f_dddwctl && window.f_dddwctl.getLabel(dddwMap, 'corp_gr', cell.getValue())) || cell.getValue() || ''
+                        },
+                        {
+                            title: '펀드',
+                            field: 'fundCd',
+                            width: 90,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            headerCssClass: 'col-hdr-green'
+                        },
+                        {
+                            title: '손익차등펀드명',
+                            field: 'xxFundCd',
+                            width: 240,
+                            hozAlign: 'left',
+                            headerHozAlign: 'center'
+                        },
+                        {
+                            title: '운용펀드',
+                            field: 'mcCode',
+                            width: 90,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center'
+                        },
+                        {
+                            title: '우선배당 계산분류',
+                            field: 'aboveGb',
+                            width: 160,
+                            hozAlign: 'left',
+                            headerHozAlign: 'center',
+                            formatter: cell => (window.f_dddwctl && window.f_dddwctl.getLabel(dddwMap, 'above_gb', cell.getValue())) || cell.getValue() || ''
+                        },
+                        {
+                            title: '전결산일',
+                            field: 'bfGyulYmd',
+                            width: 90,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            formatter: cell => formatDateDot(cell.getValue())
+                        },
+                        {
+                            title: '다음결산일',
+                            field: 'afGyulYmd',
+                            width: 90,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            formatter: cell => formatDateDot(cell.getValue())
+                        }
+                    ]
+                });
+            }
+
+            try {
+                const res = await fetch(`${api}/above-popup?aboveGb=${encodeURIComponent(aboveGb)}`);
+                const rows = res.ok ? await res.json() : [];
+                await aboveGrid.setData(rows);
+            } catch (e) {
+                notify('동일분류 펀드현황 조회 중 오류가 발생했습니다.', 'error');
+            }
+        }
+
+        // 서브 그리드 공통 네비게이터(detailNav) 핸들러 바인딩
+        function resolveNavTarget(btn) {
+            const group = btn && btn.closest('.grid-nav-group');
+            return group ? group.getAttribute('data-target-grid') : '';
+        }
+
+        pane.onDetailAdd = function (btn) {
+            const target = resolveNavTarget(btn);
+            if (target === '#gridJa040aPrepan') {
+                addPrepanRow();
+            } else {
+                addDetailRow();
+                syncToolbarState();
+            }
+        };
+
+        pane.onDetailCopy = function (btn) {
+            const target = resolveNavTarget(btn);
+            const isPrepan = (target === '#gridJa040aPrepan');
+            const targetGrid = isPrepan ? prepanGrid : detailGrid;
+            const targetCud = isPrepan ? prepanCud : detailCud;
+            if (!targetGrid) return;
+            const sel = targetGrid.getSelectedRows();
+            if (!sel || sel.length === 0) {
+                notify('복사할 행을 먼저 선택해주세요.', 'warning');
+                return;
+            }
+            const src = Object.assign({}, sel[0].getData(), {
+                isNew: true,
+                _isNew: true,
+                isUpdated: false,
+                isDeleted: false,
+                rowStatus: 'C',
+                origFundCd: null,
+                origJekyoYmd: null
+            });
+            if (targetCud) {
+                targetCud.addRow(src, true);
+            } else {
+                targetGrid.addRow(src, true);
+            }
+            if (!isPrepan) syncToolbarState();
+        };
+
+        pane.onDetailDelete = function (btn) {
+            const target = resolveNavTarget(btn);
+            if (target === '#gridJa040aPrepan') {
+                deleteSelectedFrom(prepanGrid, prepanCud);
+            } else {
+                deleteSelectedFrom(detailGrid, detailCud);
+                syncToolbarState();
+            }
+        };
+
+        pane.querySelector('#btnCloseJa040aAbove')?.addEventListener('click', () => {
+            pane.querySelector('#modalJa040aAbove')?.classList.remove('open');
+        });
+
+        // 상단 공통 툴바 계약 바인딩
+        pane.onSearch = loadMasterData;
+        pane.onInput = addMasterRow;
+        pane.onDelete = () => deleteSelectedFrom(masterGrid, masterCud);
+        pane.onSave = saveAll;
+
+        pane.onExcel = function () {
+            if (masterGrid) {
+                masterGrid.download('xlsx', `손익차등_우선배당율_${String(workDate || '').replace(/\D/g, '')}.xlsx`, {
+                    sheetName: '손익차등'
+                });
+            }
+        };
+
+        pane.onCorpGrChange = async function (newCorpGr) {
+            const sel = pane.querySelector('#filterCorpGr');
+            if (sel && newCorpGr && sel.value !== newCorpGr) {
+                sel.value = newCorpGr;
+            }
+            await loadDddwOptions();
+            await loadMasterData();
+        };
+
+        pane.onClear = pane.onRefresh = function () {
+            if (masterGrid) masterGrid.clearData();
+            if (detailGrid) detailGrid.clearData();
+            if (prepanGrid) prepanGrid.clearData();
+            if (masterCud) masterCud.reset();
+            if (detailCud) detailCud.reset();
+            if (prepanCud) prepanCud.reset();
+
+            lastLoadedMcKey = null;
+            currentMasterRowData = null;
+            currentDetailRowData = null;
+            hasSucceededSearch = false;
+
+            const cntEl = pane.querySelector('#ja040aMasterCount');
+            if (cntEl) cntEl.textContent = '0건';
+
+            syncToolbarState();
+            notify('화면이 초기화되었습니다.', 'info');
+        };
+
+        async function init() {
+            if (initialized) return;
+            initialized = true;
+            if (window.AamsSplitter && typeof window.AamsSplitter.initAll === 'function') {
+                window.AamsSplitter.initAll(pane);
+            }
+            await loadDddwOptions();
+            initMasterGrid();
+            initDetailGrid();
+            initPrepanGrid();
+            syncToolbarState();
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
+    })();
+    </script>
+</div>
+</html>

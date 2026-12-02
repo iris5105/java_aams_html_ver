@@ -1,0 +1,259 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.kfp.aams.domain.differentialprofit.mapper.Ja040aMapper">
+
+    <!-- 1. 상단 마스터 목록 조회 (d_ja040a1.srd) -->
+    <select id="selectMasterList" resultType="com.kfp.aams.domain.differentialprofit.dto.Ja040aMasterDto">
+        SELECT t1.CORP_GR
+             , t1.FUND_CD
+             , t1.FUND_CD                                 AS orig_fund_cd
+             , t1.MC_CODE
+             , t1.MC_CODE                                 AS orig_mc_code
+             , t1.ABOVE_GB
+             , t1.OVER_PER
+             , aams.f_fund_nm(t1.CORP_GR, t1.FUND_CD)     AS xx_fund_cd
+             , fd.FUND_NM                                 AS xx_mc_code
+             , TO_CHAR(fd.BF_GYUL_YMD, 'YYYY-MM-DD')      AS bf_gyul_ymd
+             , TO_CHAR(fd.AF_GYUL_YMD, 'YYYY-MM-DD')      AS af_gyul_ymd
+             , t1.IIK_HANDO_PER
+             , aams.f_fund_color(t1.CORP_GR, t1.FUND_CD)  AS fund_color
+             , TO_CHAR(fd.FST_SEOLJ_YMD, 'YYYY-MM-DD')    AS fst_seolj_ymd
+             , t1.ABOVE_YN
+             , t1.SPECIAL_NOTE
+             , t1.B0313_YN
+             , TO_CHAR(t1.EX_DATE, 'YYYY-MM-DD')          AS ex_date
+             , t1.Y365
+             , t1.HAEJI_FIX_AEK
+             , t1.SEOLJ_AEK
+             , 1                                          AS p_visible
+          FROM aams.SJM0SM_MC t1
+          JOIN aams.SZM0FD fd
+            ON fd.CORP_GR = t1.CORP_GR
+           AND fd.FUND_CD = t1.MC_CODE
+         WHERE t1.CORP_GR = #{corpGr}
+         ORDER BY t1.MC_CODE ASC
+                , t1.ABOVE_YN ASC
+                , t1.FUND_CD ASC
+    </select>
+
+    <!-- 2. 하단 좌측 상세 목록 조회 (d_ja040a2.srd) -->
+    <select id="selectDetailList" resultType="com.kfp.aams.domain.differentialprofit.dto.Ja040aDetailDto">
+        SELECT sm.CORP_GR
+             , sm.MC_CODE
+             , TO_CHAR(sm.JEKYO_YMD, 'YYYY-MM-DD') AS jekyo_ymd
+             , TO_CHAR(sm.JEKYO_YMD, 'YYYY-MM-DD') AS orig_jekyo_ymd
+             , sm.BASE_PER
+             , sm.ALPHA_PER
+             , sm.CURRENCY
+             , sm.JEKYO_AEK
+             , sm.ABCP_AEK
+             , sm.ADD_AEK
+             , sm.BASE_PER2
+             , sm.HANDO_PER1
+             , sm.HANDO_PER2
+             , 1                                   AS p_visible
+          FROM aams.SJT0SM_MC sm
+         WHERE sm.CORP_GR = #{corpGr}
+           AND sm.MC_CODE = #{mcCode}
+         ORDER BY sm.JEKYO_YMD DESC
+    </select>
+
+    <!-- 3. 하단 우측 선취판매수수료 목록 조회 (d_ja040a3.srd) -->
+    <select id="selectPrepanList" resultType="com.kfp.aams.domain.differentialprofit.dto.Ja040aPrepanDto">
+        SELECT sm.CORP_GR
+             , sm.FUND_CD
+             , sm.FUND_CD                          AS orig_fund_cd
+             , sm.MC_CODE
+             , TO_CHAR(sm.JEKYO_YMD, 'YYYY-MM-DD') AS jekyo_ymd
+             , TO_CHAR(sm.JEKYO_YMD, 'YYYY-MM-DD') AS orig_jekyo_ymd
+             , sm.PREPAN_SUSU
+             , fd.FUND_NM                          AS xx_fund_cd
+             , 1                                   AS p_visible
+          FROM aams.SJT0SM_MC2 sm
+          JOIN aams.SZM0FD fd
+            ON fd.CORP_GR = sm.CORP_GR
+           AND fd.FUND_CD = sm.FUND_CD
+         WHERE sm.CORP_GR = #{corpGr}
+           AND sm.MC_CODE = #{mcCode}
+         ORDER BY sm.JEKYO_YMD ASC
+                , sm.FUND_CD ASC
+    </select>
+
+    <!-- 4. 우선배당 동일분류 펀드현황 팝업 조회 (d_szze180_above.srd) -->
+    <select id="selectAbovePopupList" resultType="com.kfp.aams.domain.differentialprofit.dto.Ja040aAbovePopupDto">
+        SELECT mc.CORP_GR
+             , mc.FUND_CD
+             , mc.MC_CODE
+             , mc.ABOVE_GB
+             , aams.f_fund_nm(mc.CORP_GR, mc.FUND_CD)     AS xx_fund_cd
+             , TO_CHAR(fd.BF_GYUL_YMD, 'YYYY-MM-DD')      AS bf_gyul_ymd
+             , TO_CHAR(fd.AF_GYUL_YMD, 'YYYY-MM-DD')      AS af_gyul_ymd
+             , aams.f_fund_color(mc.CORP_GR, mc.FUND_CD)  AS fund_color
+             , TO_CHAR(fd.FST_SEOLJ_YMD, 'YYYY-MM-DD')    AS fst_seolj_ymd
+          FROM aams.SJM0SM_MC mc
+          JOIN aams.SZM0FD fd
+            ON fd.CORP_GR = mc.CORP_GR
+           AND fd.FUND_CD = mc.MC_CODE
+         WHERE mc.CORP_GR IN (
+                   SELECT ta.CORP_GR
+                     FROM aams.SZX0AA ta
+                    WHERE ta.DATA_FILE = 'KSD'
+               )
+           AND mc.ABOVE_GB = #{aboveGb}
+         ORDER BY mc.CORP_GR ASC
+                , mc.MC_CODE ASC
+                , mc.FUND_CD ASC
+    </select>
+
+    <!-- 5. 마스터 등록/수정/삭제 (aams.SJM0SM_MC) -->
+    <insert id="insertMaster">
+        INSERT INTO aams.SJM0SM_MC (
+            CORP_GR
+          , FUND_CD
+          , MC_CODE
+          , ABOVE_GB
+          , OVER_PER
+          , IIK_HANDO_PER
+          , ABOVE_YN
+          , SPECIAL_NOTE
+          , B0313_YN
+          , EX_DATE
+          , Y365
+          , HAEJI_FIX_AEK
+          , SEOLJ_AEK
+        ) VALUES (
+            #{corpGr}
+          , #{fundCd}
+          , #{mcCode}
+          , #{aboveGb}
+          , #{overPer, jdbcType=NUMERIC}
+          , #{iikHandoPer, jdbcType=NUMERIC}
+          , #{aboveYn}
+          , #{specialNote, jdbcType=VARCHAR}
+          , #{b0313Yn}
+          , TO_DATE(REGEXP_REPLACE(NULLIF(#{exDate, jdbcType=VARCHAR}, ''), '[^0-9]', ''), 'YYYYMMDD')
+          , #{y365, jdbcType=VARCHAR}
+          , #{haejiFixAek, jdbcType=NUMERIC}
+          , #{seoljAek, jdbcType=NUMERIC}
+        )
+    </insert>
+
+    <update id="updateMaster">
+        UPDATE aams.SJM0SM_MC
+           SET FUND_CD       = #{fundCd}
+             , MC_CODE       = #{mcCode}
+             , ABOVE_GB      = #{aboveGb}
+             , OVER_PER      = #{overPer, jdbcType=NUMERIC}
+             , IIK_HANDO_PER = #{iikHandoPer, jdbcType=NUMERIC}
+             , ABOVE_YN      = #{aboveYn}
+             , SPECIAL_NOTE  = #{specialNote, jdbcType=VARCHAR}
+             , B0313_YN      = #{b0313Yn}
+             , EX_DATE       = TO_DATE(REGEXP_REPLACE(NULLIF(#{exDate, jdbcType=VARCHAR}, ''), '[^0-9]', ''), 'YYYYMMDD')
+             , Y365          = #{y365, jdbcType=VARCHAR}
+             , HAEJI_FIX_AEK = #{haejiFixAek, jdbcType=NUMERIC}
+             , SEOLJ_AEK     = #{seoljAek, jdbcType=NUMERIC}
+         WHERE CORP_GR = #{corpGr}
+           AND FUND_CD = #{origFundCd}
+           AND MC_CODE = #{origMcCode}
+    </update>
+
+    <delete id="deleteMaster">
+        DELETE FROM aams.SJM0SM_MC
+         WHERE CORP_GR = #{corpGr}
+           AND FUND_CD = #{fundCd}
+           AND MC_CODE = #{mcCode}
+    </delete>
+
+    <!-- 6. 상세 등록/수정/삭제 (aams.SJT0SM_MC) -->
+    <insert id="insertDetail">
+        INSERT INTO aams.SJT0SM_MC (
+            CORP_GR
+          , MC_CODE
+          , JEKYO_YMD
+          , BASE_PER
+          , ALPHA_PER
+          , CURRENCY
+          , JEKYO_AEK
+          , ABCP_AEK
+          , ADD_AEK
+          , BASE_PER2
+          , HANDO_PER1
+          , HANDO_PER2
+        ) VALUES (
+            #{corpGr}
+          , #{mcCode}
+          , TO_DATE(REGEXP_REPLACE(#{jekyoYmd}, '[^0-9]', ''), 'YYYYMMDD')
+          , #{basePer, jdbcType=NUMERIC}
+          , #{alphaPer, jdbcType=NUMERIC}
+          , #{currency, jdbcType=VARCHAR}
+          , #{jekyoAek, jdbcType=NUMERIC}
+          , #{abcpAek, jdbcType=NUMERIC}
+          , #{addAek, jdbcType=NUMERIC}
+          , #{basePer2, jdbcType=NUMERIC}
+          , #{handoPer1, jdbcType=NUMERIC}
+          , #{handoPer2, jdbcType=NUMERIC}
+        )
+    </insert>
+
+    <update id="updateDetail">
+        UPDATE aams.SJT0SM_MC
+           SET JEKYO_YMD  = TO_DATE(REGEXP_REPLACE(#{jekyoYmd}, '[^0-9]', ''), 'YYYYMMDD')
+             , BASE_PER   = #{basePer, jdbcType=NUMERIC}
+             , ALPHA_PER  = #{alphaPer, jdbcType=NUMERIC}
+             , CURRENCY   = #{currency, jdbcType=VARCHAR}
+             , JEKYO_AEK  = #{jekyoAek, jdbcType=NUMERIC}
+             , ABCP_AEK   = #{abcpAek, jdbcType=NUMERIC}
+             , ADD_AEK    = #{addAek, jdbcType=NUMERIC}
+             , BASE_PER2  = #{basePer2, jdbcType=NUMERIC}
+             , HANDO_PER1 = #{handoPer1, jdbcType=NUMERIC}
+             , HANDO_PER2 = #{handoPer2, jdbcType=NUMERIC}
+         WHERE CORP_GR   = #{corpGr}
+           AND MC_CODE   = #{mcCode}
+           AND JEKYO_YMD = TO_DATE(REGEXP_REPLACE(#{origJekyoYmd}, '[^0-9]', ''), 'YYYYMMDD')
+    </update>
+
+    <delete id="deleteDetail">
+        DELETE FROM aams.SJT0SM_MC
+         WHERE CORP_GR   = #{corpGr}
+           AND MC_CODE   = #{mcCode}
+           AND JEKYO_YMD = TO_DATE(REGEXP_REPLACE(#{jekyoYmd}, '[^0-9]', ''), 'YYYYMMDD')
+    </delete>
+
+    <!-- 7. 선취판매수수료 등록/수정/삭제 (aams.SJT0SM_MC2) -->
+    <insert id="insertPrepan">
+        INSERT INTO aams.SJT0SM_MC2 (
+            CORP_GR
+          , FUND_CD
+          , MC_CODE
+          , JEKYO_YMD
+          , PREPAN_SUSU
+        ) VALUES (
+            #{corpGr}
+          , #{fundCd}
+          , #{mcCode}
+          , TO_DATE(REGEXP_REPLACE(#{jekyoYmd}, '[^0-9]', ''), 'YYYYMMDD')
+          , #{prepanSusu, jdbcType=NUMERIC}
+        )
+    </insert>
+
+    <update id="updatePrepan">
+        UPDATE aams.SJT0SM_MC2
+           SET FUND_CD     = #{fundCd}
+             , JEKYO_YMD   = TO_DATE(REGEXP_REPLACE(#{jekyoYmd}, '[^0-9]', ''), 'YYYYMMDD')
+             , PREPAN_SUSU = #{prepanSusu, jdbcType=NUMERIC}
+         WHERE CORP_GR   = #{corpGr}
+           AND FUND_CD   = #{origFundCd}
+           AND MC_CODE   = #{mcCode}
+           AND JEKYO_YMD = TO_DATE(REGEXP_REPLACE(#{origJekyoYmd}, '[^0-9]', ''), 'YYYYMMDD')
+    </update>
+
+    <delete id="deletePrepan">
+        DELETE FROM aams.SJT0SM_MC2
+         WHERE CORP_GR   = #{corpGr}
+           AND FUND_CD   = #{fundCd}
+           AND MC_CODE   = #{mcCode}
+           AND JEKYO_YMD = TO_DATE(REGEXP_REPLACE(#{jekyoYmd}, '[^0-9]', ''), 'YYYYMMDD')
+    </delete>
+
+</mapper>
