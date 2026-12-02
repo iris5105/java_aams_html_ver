@@ -601,7 +601,9 @@ function initFilterCalendar(pane, options) {
         : (syncYmd || options.initialYmd || input.value || (input.getAttribute ? input.getAttribute('value') : '') || '');
 
     if (initialVal) {
-        input.value = initialVal;
+        input.value = (!isMonthMode && window.AamsCalendar && typeof window.AamsCalendar.normalizeDateInput === 'function')
+            ? window.AamsCalendar.normalizeDateInput(initialVal)
+            : initialVal;
     }
 
     if (window.AamsCalendar) {

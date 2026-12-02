@@ -113,8 +113,79 @@ window.AamsCalendar = (function() {
         return norm ? set.has(norm) : false;
     }
 
+    /**
+     * Converts an 8-digit date or a dot/dash separated date to yyyy.mm.dd.
+     * Invalid or incomplete values are left untouched so the caller can correct them.
+     */
+    function normalizeDateInput(value) {
+        const raw = value == null ? '' : String(value).trim();
+        if (!raw) return '';
+
+        const digits = raw.replace(/\D/g, '');
+        if (digits.length !== 8) return raw;
+
+        const year = Number(digits.substring(0, 4));
+        const month = Number(digits.substring(4, 6));
+        const day = Number(digits.substring(6, 8));
+        const date = new Date(year, month - 1, day);
+        if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+            return raw;
+        }
+        return year + '.' + String(month).padStart(2, '0') + '.' + String(day).padStart(2, '0');
+    }
+
+    function bindManualDateInput(inputEl) {
+        if (!inputEl || inputEl.dataset.aamsManualDateBound === 'true') return;
+        inputEl.dataset.aamsManualDateBound = 'true';
+
+        const normalize = function() {
+            const normalized = normalizeDateInput(inputEl.value);
+            if (normalized && normalized !== inputEl.value) inputEl.value = normalized;
+        };
+        inputEl.addEventListener('blur', normalize);
+        inputEl.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') {
+                normalize();
+                inputEl.dispatchEvent(new Event('change', { bubbles: true }));
+                return;
+            }
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+            const val = inputEl.value || '';
+            const start = inputEl.selectionStart;
+            const end = inputEl.selectionEnd;
+            if (start == null || end == null || start !== end) return;
+            if (!/^\d{4}[.-]\d{2}[.-]\d{2}$/.test(val)) return;
+
+            // 구분자(., -) 위치에서 '.' 또는 '-' 입력 시 다음 숫자 위치로 이동
+            if ((e.key === '.' || e.key === '-') && (start === 4 || start === 7)) {
+                e.preventDefault();
+                inputEl.setSelectionRange(start + 1, start + 1);
+                return;
+            }
+
+            // yyyy.mm.dd 형식에서 숫자 입력 시 현재 위치 숫자를 덮어쓰기 (EditMask 방식)
+            if (/^[0-9]$/.test(e.key)) {
+                let pos = start;
+                if (pos === 4 || pos === 7) {
+                    pos += 1;
+                }
+                if (pos < val.length && /\d/.test(val[pos])) {
+                    e.preventDefault();
+                    inputEl.value = val.slice(0, pos) + e.key + val.slice(pos + 1);
+                    let nextPos = pos + 1;
+                    if (nextPos === 4 || nextPos === 7) {
+                        nextPos += 1;
+                    }
+                    inputEl.setSelectionRange(nextPos, nextPos);
+                }
+            }
+        });
+    }
+
     return {
         instances: instances,
+        normalizeDateInput: normalizeDateInput,
 
         /**
          * Attach/Initialize calendar instance on an input element ID (Highlight Mode / General Mode)
@@ -140,7 +211,7 @@ window.AamsCalendar = (function() {
             let initialMonth = new Date().getMonth(); // 0-indexed (0=1월, 11=12월)
 
             if (initialYmd && initialYmd.length >= 6) {
-                const parts = initialYmd.split("-");
+                const parts = initialYmd.split(/[-.]/);
                 if (parts.length >= 2) {
                     initialYear = parseInt(parts[0], 10);
                     initialMonth = parseInt(parts[1], 10) - 1;
@@ -281,12 +352,12 @@ window.AamsCalendar = (function() {
                 try { inputEl.type = 'text'; } catch(e) {}
                 inputEl.className = 't-input aams-calendar-input';
                 inputEl.style.cssText = 'width: 110px; padding: 4px 8px; font-size: 13px; text-align: center; border: 1px solid #cbd5e1; border-radius: 4px 0 0 4px; cursor: pointer; background: #ffffff;';
-                inputEl.readOnly = true;
-                if (initialYmd) inputEl.value = initialYmd;
-                inputEl.onclick = function(e) {
-                    if (e) e.stopPropagation();
-                    AamsCalendar.toggle(inputId, e);
-                };
+                inputEl.readOnly = false;
+                const rawDateVal = initialYmd || inputEl.value;
+                if (rawDateVal) {
+                    inputEl.value = (inst.mode === 'month') ? rawDateVal : normalizeDateInput(rawDateVal);
+                }
+                bindManualDateInput(inputEl);
 
                 // Create calendar icon button
                 const btn = document.createElement('button');
@@ -300,11 +371,12 @@ window.AamsCalendar = (function() {
                 };
                 wrapper.appendChild(btn);
             } else {
-                if (initialYmd && !inputEl.value) inputEl.value = initialYmd;
-                inputEl.onclick = function(e) {
-                    if (e) e.stopPropagation();
-                    AamsCalendar.toggle(inputId, e);
-                };
+                inputEl.readOnly = false;
+                const rawDateVal = inputEl.value || initialYmd;
+                if (rawDateVal) {
+                    inputEl.value = (inst.mode === 'month') ? rawDateVal : normalizeDateInput(rawDateVal);
+                }
+                bindManualDateInput(inputEl);
                 const btn = wrapper.querySelector('.btn-calendar');
                 if (btn) {
                     btn.onclick = function(e) {
@@ -575,7 +647,7 @@ window.AamsCalendar = (function() {
             const wrapper = popover ? popover.closest('.aams-calendar-wrapper') : null;
             const inputEl = (wrapper ? wrapper.querySelector('input') : null) || this.getElement(inputId, inst.pane);
             if (inputEl) {
-                inputEl.value = todayStr;
+                inputEl.value = normalizeDateInput(todayStr);
                 try {
                     inputEl.dispatchEvent(new Event('input', { bubbles: true }));
                     inputEl.dispatchEvent(new Event('change', { bubbles: true }));
@@ -804,7 +876,7 @@ window.AamsCalendar = (function() {
                 const inst = instances[inputId];
                 const inputEl = (wrapper ? wrapper.querySelector('input') : null) || self.getElement(inputId, inst ? inst.pane : null);
                 if (inputEl) {
-                    inputEl.value = ymd;
+                    inputEl.value = normalizeDateInput(ymd);
                     try {
                         inputEl.dispatchEvent(new Event('input', { bubbles: true }));
                         inputEl.dispatchEvent(new Event('change', { bubbles: true }));
@@ -898,8 +970,8 @@ window.AamsCalendar = (function() {
             }
 
             // Normalize format with dot '.' if hyphens were used
-            curFYmd = curFYmd.replace(/-/g, '.');
-            curTYmd = curTYmd.replace(/-/g, '.');
+            curFYmd = normalizeDateInput(curFYmd);
+            curTYmd = normalizeDateInput(curTYmd);
 
             fromEl.value = curFYmd;
             toEl.value = curTYmd;
@@ -1004,17 +1076,10 @@ window.AamsCalendar = (function() {
 
             fromEl.className = 'filter-input range-calendar-input';
             toEl.className = 'filter-input range-calendar-input';
-            fromEl.readOnly = true;
-            toEl.readOnly = true;
-
-            fromEl.onclick = function(e) {
-                e.stopPropagation();
-                AamsCalendar.toggleRange(rangeId);
-            };
-            toEl.onclick = function(e) {
-                e.stopPropagation();
-                AamsCalendar.toggleRange(rangeId);
-            };
+            fromEl.readOnly = false;
+            toEl.readOnly = false;
+            bindManualDateInput(fromEl);
+            bindManualDateInput(toEl);
 
             // Remove existing popover if present
             const oldPopover = document.getElementById(inst.popoverId);
@@ -1219,19 +1284,19 @@ window.AamsCalendar = (function() {
 
             if (side === 'F') {
                 inst.curFYmd = ymdStr;
-                if (fromEl) fromEl.value = ymdStr;
+                if (fromEl) fromEl.value = normalizeDateInput(ymdStr);
                 // If From is after To, adjust To as well
                 if (inst.curFYmd > inst.curTYmd) {
                     inst.curTYmd = ymdStr;
-                    if (toEl) toEl.value = ymdStr;
+                    if (toEl) toEl.value = normalizeDateInput(ymdStr);
                 }
             } else {
                 inst.curTYmd = ymdStr;
-                if (toEl) toEl.value = ymdStr;
+                if (toEl) toEl.value = normalizeDateInput(ymdStr);
                 // If To is before From, adjust From as well
                 if (inst.curTYmd < inst.curFYmd) {
                     inst.curFYmd = ymdStr;
-                    if (fromEl) fromEl.value = ymdStr;
+                    if (fromEl) fromEl.value = normalizeDateInput(ymdStr);
                 }
             }
 

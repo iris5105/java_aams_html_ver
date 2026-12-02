@@ -230,8 +230,9 @@
             const filterBars = container.querySelectorAll('.filter-bar');
             if (!filterBars || filterBars.length === 0) return;
 
-            // 웹 표준 UX 방안 A: 상단 filter 부분(달력, 날짜, DDDW, 코드검색 등)은 조회 여부와 관계없이 항상 활성화 상태 유지
-            const isConditionEnabled = true;
+            // 새로고침 버튼이 존재하는 화면은 조회 완료 상태에서 필터를 잠그고, 새로고침 시 다시 활성화
+            const hasRefreshButton = this._hasVisibleRefreshButton(container);
+            const isConditionEnabled = hasRefreshButton ? !isSearched : true;
 
             // Calendar, DDDW, Dynamic Search 관련 요소 판별 헬퍼
             function isConditionControl(el) {
@@ -261,8 +262,10 @@
 
                 // 3. Dynamic Search 관련 판별
                 if (el.classList.contains('btn-search-icon') ||
+                    el.classList.contains('btn-code-search') ||
                     el.classList.contains('code-search-btn') ||
                     el.closest('.code-search-wrapper') ||
+                    el.closest('.code-search-input-wrapper') ||
                     (el.getAttribute('onclick') && (el.getAttribute('onclick').includes('Search') || el.getAttribute('onclick').includes('CodeSearch') || el.getAttribute('onclick').includes('openSearch'))) ||
                     (el.id && (el.id.toLowerCase().includes('search') && !el.id.toLowerCase().includes('action'))) ||
                     (el.querySelector && (el.querySelector('.fa-magnifying-glass') || el.querySelector('.fa-search')) && (el.title && el.title.includes('검색') || el.classList.contains('btn-search-icon') || !el.textContent.trim()))) {
@@ -309,9 +312,9 @@
                     ButtonRole._setFilterControlEnabled(el, isConditionEnabled);
                 });
 
-                // 래퍼 컨테이너(.aams-calendar-wrapper, .range-calendar-wrapper, .dddw-select-custom, .code-search-wrapper) 비활성화 스타일 클래스 동기화
+                // 래퍼 컨테이너(.aams-calendar-wrapper, .range-calendar-wrapper, .dddw-select-custom, .code-search-wrapper, .code-search-input-wrapper) 비활성화 스타일 클래스 동기화
                 const wrappers = filterBar.querySelectorAll(
-                    '.aams-calendar-wrapper, .range-calendar-wrapper, .dddw-select-custom, .code-search-wrapper'
+                    '.aams-calendar-wrapper, .range-calendar-wrapper, .dddw-select-custom, .code-search-wrapper, .code-search-input-wrapper'
                 );
                 wrappers.forEach(function(w) {
                     if (isConditionEnabled) {

@@ -448,6 +448,25 @@ function onToolbarSearch(btn) {
     const pane = getActiveTabPane(btn);
     if (!pane) return;
 
+    // 상단 필터 날짜 입력값 유효성 검증 (예: 2026.09.41 등 유효하지 않은 날짜 차단)
+    if (typeof window.isValidDate === 'function') {
+        const dateInputs = pane.querySelectorAll('.filter-bar .aams-calendar-input, .filter-bar .range-calendar-input, .filter-bar input[name="ymd"], .filter-bar input[name="fYmd"], .filter-bar input[name="tYmd"]');
+        for (let i = 0; i < dateInputs.length; i++) {
+            const inp = dateInputs[i];
+            if (!inp || inp.offsetParent === null) continue;
+            const name = (inp.name || '').toLowerCase();
+            if (name === 'ym' || name === 'fmm' || name === 'tmm' || name === 'yyyy') continue;
+            const val = (inp.value || '').trim();
+            if (val && !window.isValidDate(val)) {
+                if (typeof window.showToast === 'function') {
+                    window.showToast('날짜를 다시 확인해 주세요.', 'warning');
+                }
+                inp.focus();
+                return;
+            }
+        }
+    }
+
     // 작업일자 미동기화 알림 해제 (수단 C)
     if (window.WorkDateSyncManager && typeof window.WorkDateSyncManager.clearTabNoticeForPane === 'function') {
         window.WorkDateSyncManager.clearTabNoticeForPane(pane);

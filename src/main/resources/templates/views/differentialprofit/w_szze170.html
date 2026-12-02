@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<!--
+    W_SZZE170: 펀드기본정보 등록
+    DataWindow:
+      - dw_c: visible = false
+      - dw_list: d_szze170_1 (aams.SZM0FD)
+      - eb_direct_retrieve = true, eb_copy_false = true
+-->
+<div class="view-container layout-single szze170-container layout-mobile-stack-container" th:fragment="szze170View">
+
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <section class="grid-section" aria-label="펀드기본정보 목록">
+        <div class="grid-table-wrapper">
+            <div id="gridSzze170" class="tabulator-aams-grid"></div>
+        </div>
+    </section>
+
+    <script th:inline="javascript">
+    (function () {
+        const script = document.currentScript;
+        const pane = script && (script.closest('.tab-pane') || script.closest('.view-container'));
+        if (!pane) return;
+
+        const api = '/api/differentialprofit/szze170';
+        const workDate = /*[[${workDate}]]*/ '';
+
+        let initialized = false;
+        let grid = null;
+        let gridBuilt = false;
+        let cudManager = null;
+        let hasSucceededSearch = false;
+
+        const dddwOptionsMap = {
+            sutak_cd: [],
+            type_gb: [],
+            unit_gb: [],
+            moja_gb: [],
+            samu_cd: [],
+            bosu_gb: [],
+            fund_currency: [],
+            bosuinchul_gb: [
+                { cd: '1', dscr: '1인출' },
+                { cd: '2', dscr: '2인출안함' }
+            ]
+        };
+
+        const notify = (msg, level) => { if (window.showToast) window.showToast(msg, level); };
+        const corpGr = () => window.resolveCorpGr ? window.resolveCorpGr(pane) : '';
+
+        function setToolbarBtnEnabled(btn, enabled) {
+            if (!btn) return;
+            if (window.ButtonRole && typeof window.ButtonRole._setElementEnabled === 'function') {
+                window.ButtonRole._setElementEnabled(btn, enabled);
+            } else {
+                btn.disabled = !enabled;
+                btn.classList.toggle('disabled', !enabled);
+            }
+        }
+
+        function syncToolbarButtonState() {
+            if (window.ButtonRole && typeof window.ButtonRole.setSearchState === 'function') {
+                window.ButtonRole.setSearchState(pane, hasSucceededSearch);
+            }
+            // 파워빌더 w_szze170.srw: eb_copy_false = true (복사 버튼 항상 비활성화)
+            const copyBtn = pane.querySelector('.toolbar-left [data-btn-id="copy"], .toolbar-left .btn-copy');
+            setToolbarBtnEnabled(copyBtn, false);
+        }
+
+        function isRowEditable(cell) {
+            const d = cell.getRow().getData();
+            if (!d || d.isDeleted) return false;
+            if (d.isNew) return true;
+            return Number(d.rowProtect) !== 1;
+        }
+
+        function isNewRowOnly(cell) {
+            const d = cell.getRow().getData();
+            return !!(d && d.isNew && !d.isDeleted);
+        }
+
+        function formatNum(val, decimals) {
+            if (val === null || val === undefined || val === '') return '';
+            const num = Number(val);
+            if (!Number.isFinite(num)) return '';
+            return num.toLocaleString('ko-KR', {
+                minimumFractionDigits: decimals,
+                maximumFractionDigits: decimals
+            });
+        }
+
+        function formatDateDot(val) {
+            if (!val) return '';
+            if (window.formatDateDot) return window.formatDateDot(val);
+            return String(val).replace(/-/g, '.');
+        }
+
+        function parseIsoDate(str) {
+            if (!str) return null;
+            const digits = String(str).replace(/\D/g, '');
+            if (digits.length < 8) return null;
+            return new Date(
+                parseInt(digits.substring(0, 4), 10),
+                parseInt(digits.substring(4, 6), 10) - 1,
+                parseInt(digits.substring(6, 8), 10)
+            );
+        }
+
+        function toIsoDate(dt) {
+            if (!dt || isNaN(dt.getTime())) return '';
+            const y = dt.getFullYear();
+            const m = String(dt.getMonth() + 1).padStart(2, '0');
+            const d = String(dt.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function addDays(dateStr, days) {
+            const dt = parseIsoDate(dateStr);
+            if (!dt) return '';
+            dt.setDate(dt.getDate() + days);
+            return toIsoDate(dt);
+        }
+
+        function addMonths(dateStr, months) {
+            const dt = parseIsoDate(dateStr);
+            const m = Number(months) || 0;
+            if (!dt || m === 0) return dateStr || '';
+            const origDay = dt.getDate();
+            dt.setMonth(dt.getMonth() + m);
+            if (dt.getDate() < origDay) {
+                dt.setDate(0);
+            }
+            return toIsoDate(dt);
+        }
+
+        function dddwCol(field, title, width, dictKey, editableFn, extra) {
+            return Object.assign({
+                title: title,
+                field: field,
+                width: width,
+                hozAlign: 'left',
+                headerHozAlign: 'center',
+                editor: 'list',
+                editable: editableFn || isRowEditable,
+                editorParams: () => ({
+                    values: window.f_dddwctl ? window.f_dddwctl.getOptions(dddwOptionsMap, dictKey) : [],
+                    itemFormatter: window.f_dddwctl ? window.f_dddwctl.get2ColItemFormatter() : undefined
+                }),
+                formatter: cell => (window.f_dddwctl && window.f_dddwctl.getLabel(dddwOptionsMap, dictKey, cell.getValue())) || cell.getValue() || '',
+                cellClick: window.aamsCellEdit || null
+            }, extra || {});
+        }
+
+        function initGrid() {
+            const el = pane.querySelector('#gridSzze170');
+            if (!el || grid) return;
+
+            grid = new Tabulator(el, {
+                height: '100%',
+                layout: 'fitDataFill',
+                selectableRows: 1,
+                editTriggerEvent: 'click',
+                dataLoader: false,
+                rowFormatter: function (row) {
+                    const d = row.getData();
+                    if (d && d.unitGb === '3') {
+                        row.getElement().style.backgroundColor = '#f8fafc';
+                    }
+                },
+                columns: [
+                    {
+                        title: 'No.',
+                        headerSort: false,
+                        width: 45,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        formatter: cell => {
+                            const pos = cell.getRow().getPosition(true);
+                            return pos > 0 ? pos : '';
+                        }
+                    },
+                    {
+                        title: '관리번호',
+                        field: 'fundCd',
+                        width: 95,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-green',
+                        editor: 'input',
+                        editable: isRowEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        cellEdited: cell => { if (cudManager) cudManager.markUpdated(cell.getRow()); }
+                    },
+                    {
+                        title: '계좌명',
+                        field: 'fundNm',
+                        width: 240,
+                        hozAlign: 'left',
+                        headerHozAlign: 'center',
+                        editor: 'input',
+                        editable: cell => !cell.getRow().getData().isDeleted,
+                        cellClick: window.aamsCellEdit || null,
+                        cellEdited: cell => { if (cudManager) cudManager.markUpdated(cell.getRow()); }
+                    },
+                    dddwCol('fundCurrency', '기준가<br>통화', 75, 'fund_currency', isRowEditable, {
+                        hozAlign: 'center',
+                        headerCssClass: 'col-hdr-blue',
+                        cssClass: 'cell-text-blue',
+                        cellEdited: cell => { if (cudManager) cudManager.markUpdated(cell.getRow()); }
+                    }),
+                    dddwCol('mojaGb', '**', 65, 'moja_gb', isRowEditable, {
+                        hozAlign: 'center',
+                        cellEdited: cell => { if (cudManager) cudManager.markUpdated(cell.getRow()); }
+                    }),
+                    {
+                        title: '최초설정일',
+                        field: 'fstSeoljYmd',
+                        width: 95,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        editor: window.aamsDateEditor || 'input',
+                        editable: isNewRowOnly,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatDateDot(cell.getValue()),
+                        cellEdited: cell => {
+                            if (window.aamsValidateDateCell && !window.aamsValidateDateCell(cell, grid)) return;
+                            const row = cell.getRow();
+                            const d = row.getData();
+                            const fst = cell.getValue();
+                            const bfGyul = addDays(fst, -1);
+                            const afBosu = addMonths(fst, d.bosuGigan1);
+                            const afGyul = addMonths(bfGyul, d.sintakGigan);
+                            row.update({
+                                bfBosuYmd1: fst,
+                                afBosuYmd1: afBosu,
+                                bfGyulYmd: bfGyul,
+                                afGyulYmd: afGyul
+                            });
+                            if (cudManager) cudManager.markUpdated(row);
+                        }
+                    },
+                    {
+                        title: '신탁<br>기간',
+                        field: 'sintakGigan',
+                        width: 60,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: cell => !cell.getRow().getData().isDeleted,
+                        cellClick: window.aamsCellEdit || null,
+                        cellEdited: cell => {
+                            const row = cell.getRow();
+                            const d = row.getData();
+                            const afGyul = addMonths(d.bfGyulYmd, cell.getValue());
+                            row.update({ afGyulYmd: afGyul });
+                            if (cudManager) cudManager.markUpdated(row);
+                        }
+                    },
+                    {
+                        title: '전결산일',
+                        field: 'bfGyulYmd',
+                        width: 95,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        formatter: cell => formatDateDot(cell.getValue())
+                    },
+                    {
+                        title: '다음결산일',
+                        field: 'afGyulYmd',
+                        width: 95,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        formatter: cell => formatDateDot(cell.getValue())
+                    },
+                    {
+                        title: '보수<br>기간',
+                        field: 'bosuGigan1',
+                        width: 60,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: isRowEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        cellEdited: cell => {
+                            const row = cell.getRow();
+                            const d = row.getData();
+                            const afBosu = addMonths(d.bfBosuYmd1, cell.getValue());
+                            row.update({ afBosuYmd1: afBosu });
+                            if (cudManager) cudManager.markUpdated(row);
+                        }
+                    },
+                    {
+                        title: '전보수인출',
+                        field: 'bfBosuYmd1',
+                        width: 95,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        editor: window.aamsDateEditor || 'input',
+                        editable: isRowEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatDateDot(cell.getValue()),
+                        cellEdited: cell => {
+                            if (window.aamsValidateDateCell && !window.aamsValidateDateCell(cell, grid)) return;
+                            const row = cell.getRow();
+                            const d = row.getData();
+                            const afBosu = addMonths(cell.getValue(), d.bosuGigan1);
+                            row.update({ afBosuYmd1: afBosu });
+                            if (cudManager) cudManager.markUpdated(row);
+                        }
+                    },
+                    {
+                        title: '',
+                        field: 'p_dd_bf_bosu_ymd1',
+                        width: 36,
+                        minWidth: 36,
+                        maxWidth: 36,
+                        hozAlign: 'center',
+                        headerSort: false,
+                        resizable: false,
+                        formatter: cell => {
+                            const d = cell.getRow().getData();
+                            const disabled = (!d || (!d.isNew && Number(d.rowProtect) === 1)) ? 'disabled' : '';
+                            return `<button type="button" class="btn-grid-addon btn-cal ${disabled}" title="날짜 선택"><i class="fa-regular fa-calendar-days"></i></button>`;
+                        },
+                        cellClick: (e, cell) => {
+                            e.stopPropagation();
+                            const row = cell.getRow();
+                            const d = row.getData();
+                            if (!d || (!d.isNew && Number(d.rowProtect) === 1)) return;
+                            if (!window.AamsCalendar || !window.AamsCalendar.openDatePicker) return;
+                            window.AamsCalendar.openDatePicker({
+                                anchorEl: cell.getElement(),
+                                initialYmd: d.bfBosuYmd1 || '',
+                                format: 'dash',
+                                onSelect: selected => {
+                                    const afBosu = addMonths(selected, d.bosuGigan1);
+                                    row.update({ bfBosuYmd1: selected, afBosuYmd1: afBosu });
+                                    if (cudManager) cudManager.markUpdated(row);
+                                }
+                            });
+                        }
+                    },
+                    {
+                        title: '후보수인출',
+                        field: 'afBosuYmd1',
+                        width: 95,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        formatter: cell => formatDateDot(cell.getValue())
+                    },
+                    dddwCol('bosuinchulGb', '보수인출<br>여부', 85, 'bosuinchul_gb', isRowEditable, {
+                        hozAlign: 'center',
+                        cellEdited: cell => { if (cudManager) cudManager.markUpdated(cell.getRow()); }
+                    }),
+                    {
+                        title: '최초<br>기준가',
+                        field: 'fstGijunGa',
+                        width: 80,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: isRowEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => {
+                            const d = cell.getRow().getData();
+                            return formatNum(cell.getValue(), (d && d.fundCurrency === 'KRW') ? 0 : 2);
+                        },
+                        cellEdited: cell => { if (cudManager) cudManager.markUpdated(cell.getRow()); }
+                    },
+                    {
+                        title: '설정액',
+                        field: 'seoljAek',
+                        width: 120,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: isRowEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => {
+                            const d = cell.getRow().getData();
+                            return formatNum(cell.getValue(), (d && d.fundCurrency === 'KRW') ? 0 : 2);
+                        },
+                        cellEdited: cell => {
+                            const row = cell.getRow();
+                            const d = row.getData();
+                            const val = Number(cell.getValue()) || 0;
+                            const upd = { wonbonAek: val, seoljJwa: val };
+                            if (d.fundCurrency === 'KRW') {
+                                upd.transUnit = 1000;
+                                upd.fstGijunGa = 1000;
+                            } else {
+                                upd.transUnit = 1000;
+                                upd.fstGijunGa = 10;
+                            }
+                            row.update(upd);
+                            if (cudManager) cudManager.markUpdated(row);
+                        }
+                    },
+                    {
+                        title: '설정좌수',
+                        field: 'seoljJwa',
+                        width: 120,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: isRowEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => {
+                            const d = cell.getRow().getData();
+                            return formatNum(cell.getValue(), (d && d.fundCurrency === 'KRW') ? 0 : 2);
+                        },
+                        cellEdited: cell => { if (cudManager) cudManager.markUpdated(cell.getRow()); }
+                    },
+                    dddwCol('sutakCd', '수탁사', 135, 'sutak_cd', isRowEditable, {
+                        cellEdited: cell => { if (cudManager) cudManager.markUpdated(cell.getRow()); }
+                    }),
+                    dddwCol('typeGb', '유형', 85, 'type_gb', isRowEditable, {
+                        cellEdited: cell => {
+                            const row = cell.getRow();
+                            const val = cell.getValue();
+                            row.update({ bosuinchulGb: (val === 'M' || val === 'V') ? '2' : '1' });
+                            if (cudManager) cudManager.markUpdated(row);
+                        }
+                    }),
+                    dddwCol('unitGb', '단위형<br>추가형', 85, 'unit_gb', isRowEditable, {
+                        cellEdited: cell => {
+                            const row = cell.getRow();
+                            if (cell.getValue() === '3') {
+                                row.update({ distCalc: '1' });
+                            }
+                            if (cudManager) cudManager.markUpdated(row);
+                        }
+                    }),
+                    dddwCol('bosuGb', '보수구분', 105, 'bosu_gb', isRowEditable, {
+                        cellEdited: cell => { if (cudManager) cudManager.markUpdated(cell.getRow()); }
+                    }),
+                    {
+                        title: '해지일',
+                        field: 'haejiYmd',
+                        width: 95,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-red',
+                        cssClass: 'cell-text-red',
+                        formatter: cell => formatDateDot(cell.getValue())
+                    },
+                    dddwCol('samuCd', '사무관리사코드', 120, 'samu_cd', isRowEditable, {
+                        cellEdited: cell => { if (cudManager) cudManager.markUpdated(cell.getRow()); }
+                    }),
+                    {
+                        title: 'Multi Class<br>운용펀드',
+                        field: 'mcCode',
+                        width: 100,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-blue',
+                        cssClass: 'cell-text-blue',
+                        editor: 'input',
+                        editable: isRowEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        cellEdited: async cell => {
+                            const row = cell.getRow();
+                            const d = row.getData();
+                            if (cudManager) cudManager.markUpdated(row);
+                            const mcCode = (cell.getValue() || '').trim();
+                            if (d.isNew && mcCode) {
+                                try {
+                                    const res = await fetch(`${api}/next-mc-fund-cd?corpGr=${encodeURIComponent(corpGr())}&mcCode=${encodeURIComponent(mcCode)}`);
+                                    if (res.ok) {
+                                        const json = await res.json();
+                                        if (json.fundCd) row.update({ fundCd: json.fundCd });
+                                    }
+                                } catch (e) {}
+                            }
+                        }
+                    },
+                    {
+                        title: '매입약정액<br>(대출원금)',
+                        field: 'contractAek',
+                        width: 120,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: isRowEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => {
+                            const d = cell.getRow().getData();
+                            return formatNum(cell.getValue(), (d && d.fundCurrency === 'KRW') ? 0 : 2);
+                        },
+                        cellEdited: cell => { if (cudManager) cudManager.markUpdated(cell.getRow()); }
+                    }
+                ]
+            });
+
+            grid.on('tableBuilt', function () {
+                gridBuilt = true;
+                if (window.AamsGridCudManager) {
+                    cudManager = new window.AamsGridCudManager(grid, { keyFields: ['corpGr', 'origFundCd'] });
+                }
+                loadData();
+            });
+        }
+
+        async function loadDddwOptions() {
+            const cGr = corpGr();
+            if (!cGr || !window.f_dddwctl) return;
+            try {
+                const results = await window.f_dddwctl.retrieveMultiple({
+                    sutak_cd: ['sutak_cd', cGr, '', 1, ''],
+                    type_gb: ['type_gb', cGr, '', 1, ''],
+                    unit_gb: ['unit_gb', cGr, '', 1, ''],
+                    moja_gb: ['moja_gb', cGr, '', 1, ''],
+                    samu_cd: ['samu_cd', cGr, '', 1, ''],
+                    bosu_gb: ['bosu_gb', cGr, '', 1, "sebu_cd>'50'"],
+                    fund_currency: ['currency', cGr, '', 1, '']
+                });
+                Object.keys(results).forEach(k => {
+                    dddwOptionsMap[k] = Array.isArray(results[k]) ? results[k] : [];
+                });
+                if (grid && gridBuilt) {
+                    grid.getRows().forEach(r => r.reformat());
+                }
+            } catch (e) {
+                console.warn('dddw 로드 실패:', e);
+            }
+        }
+
+        async function loadData() {
+            if (!grid || !gridBuilt) return;
+            const cGr = corpGr();
+            if (!cGr) return;
+
+            if (window.AamsLoading) window.AamsLoading.show('조회 중입니다...');
+            try {
+                const res = await fetch(`${api}/list?corpGr=${encodeURIComponent(cGr)}`);
+                if (!res.ok) throw new Error('조회 실패');
+                const data = await res.json();
+                await grid.replaceData(Array.isArray(data) ? data : []);
+                if (cudManager) cudManager.reset();
+                hasSucceededSearch = true;
+                syncToolbarButtonState();
+                const first = grid.getRows()[0];
+                if (first) first.select();
+            } catch (e) {
+                console.error(e);
+                notify('데이터 조회 중 오류가 발생했습니다.', 'error');
+            } finally {
+                if (window.AamsLoading) window.AamsLoading.hide();
+            }
+        }
+
+        async function insertRow() {
+            if (!grid || !gridBuilt) return;
+            const selRows = grid.getSelectedRows();
+            const seriesGb = selRows.length > 0 ? (selRows[0].getData().seriesGb || '') : '';
+            try {
+                const res = await fetch(`${api}/new-row-defaults?corpGr=${encodeURIComponent(corpGr())}&seriesGb=${encodeURIComponent(seriesGb)}`);
+                if (!res.ok) throw new Error('기본값 조회 실패');
+                const newRow = await res.json();
+                const added = await grid.addRow(newRow, true);
+                if (added) {
+                    if (cudManager) cudManager.markNew(added);
+                    added.select();
+                }
+            } catch (e) {
+                notify('행 추가 중 오류가 발생했습니다.', 'error');
+            }
+        }
+
+        function deleteRow() {
+            if (!grid || !gridBuilt) return;
+            const selRows = grid.getSelectedRows();
+            if (selRows.length === 0) {
+                notify('삭제할 행을 선택하세요.', 'warning');
+                return;
+            }
+            selRows.forEach(r => {
+                if (cudManager) {
+                    cudManager.markDeleted(r);
+                } else {
+                    r.delete();
+                }
+            });
+        }
+
+        function validateBeforeSave(changes) {
+            for (let i = 0; i < changes.length; i++) {
+                const d = changes[i];
+                if (d.isDeleted || d.rowStatus === 'D') continue;
+                const label = d.fundCd || `${i + 1}행`;
+                if (!d.sintakGigan || Number(d.sintakGigan) === 0) {
+                    notify(`[${label}] 신탁계산기간(월)을 입력하세요.`, 'warning');
+                    return false;
+                }
+                if (!d.bfBosuYmd1) {
+                    notify(`[${label}] 전보수인출일을 입력하세요.`, 'warning');
+                    return false;
+                }
+                if (!d.bosuGb) {
+                    notify(`[${label}] 보수구분을 선택하세요.`, 'warning');
+                    return false;
+                }
+                if (!d.bosuGigan1 || Number(d.bosuGigan1) === 0) {
+                    notify(`[${label}] 보수계산기간을 입력하세요.`, 'warning');
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        async function saveData() {
+            if (!grid || !gridBuilt) return;
+            const changes = window.getAamsGridChanges
+                ? window.getAamsGridChanges(grid, cudManager)
+                : grid.getData().filter(d => d && (d.isNew || d.isUpdated || d.isDeleted));
+
+            if (!changes || changes.length === 0) {
+                notify('변경된 내역이 없습니다.', 'info');
+                return;
+            }
+            if (!validateBeforeSave(changes)) return;
+
+            if (window.AamsLoading) window.AamsLoading.show('저장 중입니다...');
+            try {
+                const res = await fetch(`${api}/save?corpGr=${encodeURIComponent(corpGr())}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(changes)
+                });
+                const json = await res.json();
+                if (!res.ok || !json.success) {
+                    throw new Error(json.message || '저장 실패');
+                }
+                notify(json.message || '저장되었습니다.', 'success');
+                await loadData();
+            } catch (e) {
+                console.error(e);
+                notify(e.message || '저장 중 오류가 발생했습니다.', 'error');
+            } finally {
+                if (window.AamsLoading) window.AamsLoading.hide();
+            }
+        }
+
+        async function init() {
+            if (initialized) return;
+            initialized = true;
+
+            syncToolbarButtonState();
+            pane.addEventListener('buttonAuthApplied', syncToolbarButtonState);
+            await loadDddwOptions();
+            initGrid();
+
+            pane.onSearch = loadData;
+            pane.onInput = insertRow;
+            pane.onDelete = deleteRow;
+            pane.onSave = saveData;
+            pane.onExcel = function () {
+                if (grid) {
+                    grid.download('xlsx', `펀드기본정보_${(workDate || '').replace(/-/g, '')}.xlsx`, { sheetName: '펀드기본정보' });
+                }
+            };
+            pane.onRefresh = function () {
+                if (grid) grid.clearData();
+                if (cudManager) cudManager.reset();
+                hasSucceededSearch = false;
+                syncToolbarButtonState();
+                notify('화면이 초기화되었습니다.', 'info');
+            };
+            pane.onCorpGrChange = async function () {
+                await loadDddwOptions();
+                await loadData();
+            };
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
+    })();
+    </script>
+</div>
+</html>
