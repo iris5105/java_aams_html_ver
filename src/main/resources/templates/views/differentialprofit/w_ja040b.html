@@ -1,0 +1,1156 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<!--
+    W_JA040B: 손익차등 투자종목 관리 (wt_listdetail)
+    DataWindow:
+      - dw_c: dc_xx_ymd (운용펀드@평가일자, ymd 숨김, seq=50)
+      - dw_list: d_ja040b1 (aams.tjm0aa + aams.tjt0aa) - 상단 마스터 (합계행 포함)
+      - dw_detail: d_ja040b2 (aams.tjt0aa + aams.szm0fd) - 하단 상세
+-->
+<div class="view-container layout-split ja040b-container layout-mobile-stack-container"
+     th:fragment="ja040bView"
+     data-pgm-id="W_JA040B"
+     th:data-work-date="${workDate}"
+     th:data-corp-gr="${corpGr}">
+
+    <style>
+        /* PB f_visible(dw_c, false, 'ymd_t'): dc_xx_ymd의 일자 입력란 숨김(값은 신규행 기본값용으로 유지) */
+        .ja040b-container .filter-dc-xx-ymd > .filter-item:first-child {
+            display: none !important;
+        }
+    </style>
+
+    <!-- 1. 상단 공통 툴바 -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- 2. 상단 필터바 (운용펀드 코드검색) -->
+    <div class="filter-bar">
+        <div class="filter-left">
+            <div th:replace="~{fragments/filter/dc_xx_ymd :: filter(labelYmd='평가일자', labelXx='운용펀드', columnNm='rcd', seq=50, ymd=${ymd})}"></div>
+        </div>
+    </div>
+
+    <!-- 3. 상하 분할 레이아웃 -->
+    <div class="layout-split-v split-body layout-mobile-stack"
+         data-split-key="W_JA040B" data-default-ratio="58:42">
+
+        <!-- 상단 마스터 그리드 -->
+        <div class="pane-top master-section aams-grid-frame-owner">
+            <div class="pane-header" style="display:flex; justify-content:space-between; align-items:center;">
+                <span><i class="fa-solid fa-layer-group"></i> 손익차등 투자종목 목록</span>
+                <span id="ja040bMasterCount" style="font-size:11px; color:#64748b; font-weight:500;">0건</span>
+            </div>
+            <div class="pane-body">
+                <div id="gridJa040bMaster" class="tabulator-aams-grid" style="height:100%; width:100%;"></div>
+            </div>
+        </div>
+
+        <!-- 하단 상세 그리드 -->
+        <div class="pane-bottom detail-section aams-grid-frame-owner">
+            <div class="pane-header" style="display:flex; justify-content:space-between; align-items:center;">
+                <span><i class="fa-solid fa-sitemap"></i> 펀드별 배분 내역</span>
+                <div th:replace="~{fragments/grid/detail_nav :: detailNav(targetGrid='#gridJa040bDetail', fileName='펀드별_배분내역', buttons='0011111001')}"></div>
+            </div>
+            <div class="pane-body">
+                <div id="gridJa040bDetail" class="tabulator-aams-grid" style="height:100%; width:100%;"></div>
+            </div>
+        </div>
+
+    </div>
+
+    <script th:inline="javascript">
+    (function () {
+        const script = document.currentScript;
+        const pane = script ? (script.closest('.tab-pane') || script.closest('.view-container')) : null;
+        if (!pane) return;
+
+        const api = '/api/differentialprofit/ja040b';
+        const workDate = /*[[${workDate}]]*/ '';
+        const serverCorpGr = /*[[${corpGr}]]*/ '';
+
+        let initialized = false;
+        let masterGrid = null;
+        let detailGrid = null;
+        let masterCud = null;
+        let detailCud = null;
+
+        let lastLoadedDetailKey = null;
+        let currentMasterRow = null;
+        let hasSucceededSearch = false;
+
+        const notify = (msg, level) => { if (window.showToast) window.showToast(msg, level); };
+        const corpGr = () => (window.resolveCorpGr ? window.resolveCorpGr(pane) : '') || serverCorpGr;
+        const getMcCode = () => {
+            const el = pane.querySelector('#filterXx');
+            return el ? el.value.trim() : '';
+        };
+        const getEvalYmd = () => {
+            const el = pane.querySelector('#filterYmd');
+            return (el && el.value) ? el.value.trim() : workDate;
+        };
+
+        function formatNum(val, decimals) {
+            if (val === null || val === undefined || val === '') return '';
+            const num = Number(val);
+            if (!Number.isFinite(num)) return '';
+            return num.toLocaleString('ko-KR', {
+                minimumFractionDigits: decimals,
+                maximumFractionDigits: decimals
+            });
+        }
+
+        function formatDateDot(val) {
+            if (!val) return '';
+            if (window.formatDateDot) return window.formatDateDot(val);
+            return String(val).replace(/-/g, '.');
+        }
+
+        function setNavEnabled(enabled) {
+            const group = pane.querySelector('.pane-bottom .grid-nav-group');
+            if (!group) return;
+            group.querySelectorAll('.btn-grid-nav').forEach(btn => {
+                if (window.ButtonRole && typeof window.ButtonRole._setElementEnabled === 'function') {
+                    window.ButtonRole._setElementEnabled(btn, enabled);
+                } else {
+                    btn.disabled = !enabled;
+                    btn.classList.toggle('disabled', !enabled);
+                }
+            });
+        }
+
+        function syncToolbarState() {
+            if (window.ButtonRole && typeof window.ButtonRole.setSearchState === 'function') {
+                window.ButtonRole.setSearchState(pane, hasSucceededSearch);
+            }
+            const md = currentMasterRow ? currentMasterRow.getData() : null;
+            const hasMaster = !!(md && !md.isSummaryRow && !md.isDeleted && md.jmCd);
+            setNavEnabled(hasMaster);
+        }
+
+        function isMasterMainEditable(cell) {
+            const d = cell.getRow().getData();
+            if (!d || d.isSummaryRow || d.isDeleted) return false;
+            if (d.fundEnm === '2종') return false;
+            return d.isNew || Number(d.pVisible) !== 0;
+        }
+
+        function isMasterMedoEditable(cell) {
+            const d = cell.getRow().getData();
+            if (!d || d.isSummaryRow || d.isDeleted) return false;
+            return d.fundEnm !== '2종';
+        }
+
+        function isDetailEditable(cell) {
+            const d = cell.getRow().getData();
+            if (!d || d.isDeleted) return false;
+            return d.isNew || String(d.pVisible) === '1';
+        }
+
+        function recalcSummaryRow() {
+            if (!masterGrid) return;
+            const rows = masterGrid.getRows();
+            const normalRows = rows.filter(r => {
+                const d = r.getData();
+                return d && !d.isSummaryRow && !d.isDeleted;
+            });
+            const summaryRow = rows.find(r => r.getData() && r.getData().isSummaryRow);
+
+            if (normalRows.length === 0) {
+                if (summaryRow) summaryRow.delete();
+                return;
+            }
+
+            let sumAekm = 0;
+            let sumChuiAek = 0;
+            let sumSusu = 0;
+            let sumMedoAek = 0;
+            let sumB0307 = 0;
+            let sumCcosts = 0;
+
+            normalRows.forEach(r => {
+                const d = r.getData();
+                if (d.fundEnm === '1종') {
+                    sumAekm += Number(d.aekm) || 0;
+                    sumChuiAek += Number(d.chuiAek) || 0;
+                    sumSusu += Number(d.susu) || 0;
+                    sumMedoAek += Number(d.medoAek) || 0;
+                }
+                sumB0307 += Number(d.b0307) || 0;
+                sumCcosts += Number(d.ccosts) || 0;
+            });
+
+            const summaryData = {
+                isSummaryRow: true,
+                xxJmCd: '합  계  금  액',
+                aekm: sumAekm,
+                chuiAek: sumChuiAek,
+                susu: sumSusu,
+                medoAek: sumMedoAek,
+                b0307: sumB0307,
+                ccosts: sumCcosts
+            };
+
+            if (summaryRow) {
+                summaryRow.update(summaryData);
+            } else {
+                masterGrid.addRow(summaryData, false);
+            }
+        }
+
+        function openCodeSearch(columnNm, seq, addWhere, initialVal, onSelect) {
+            if (!window.DynamicCodeSearch || typeof window.DynamicCodeSearch.openModal !== 'function') {
+                notify('코드검색 모듈을 찾을 수 없습니다.', 'error');
+                return;
+            }
+            window.DynamicCodeSearch.openModal({
+                columnNm: columnNm,
+                seq: seq,
+                corpGr: corpGr(),
+                initialKeyword: initialVal || '',
+                addWhere: addWhere || '',
+                onSelect: onSelect
+            });
+        }
+
+        async function handleMasterItemChangedNext(row, fieldName) {
+            const d = row.getData();
+            if (!d || d.isSummaryRow) return;
+
+            if (detailGrid) {
+                const detailRows = detailGrid.getRows().filter(r => !r.getData().isDeleted);
+                if (detailRows.length === 0) {
+                    if (d.jmCd && d.fstMeibYmd && d.aekm !== null && d.aekm !== undefined && d.chuiAek !== null && d.chuiAek !== undefined) {
+                        try {
+                            const res = await fetch(`${api}/default-sub-funds?corpGr=${encodeURIComponent(corpGr())}&mcCode=${encodeURIComponent(getMcCode())}`);
+                            if (res.ok) {
+                                const subFunds = await res.json();
+                                subFunds.forEach(sf => {
+                                    const per = (sf.fundEnm === '2') ? 20 : 80;
+                                    const detObj = {
+                                        corpGr: corpGr(),
+                                        mcCode: getMcCode(),
+                                        jmCd: d.jmCd,
+                                        jmSeq: d.jmSeq,
+                                        ymd: d.fstMeibYmd,
+                                        fundCd: sf.fundCd,
+                                        xxFundCd: sf.fundNm,
+                                        fundNm: sf.fundNm,
+                                        xxFundEnm: sf.fundEnm,
+                                        fundPer: per,
+                                        pVisible: '1',
+                                        isNew: true,
+                                        rowStatus: 'C'
+                                    };
+                                    if (detailCud) detailCud.addRow(detObj, true);
+                                    else detailGrid.addRow(detObj, true);
+                                });
+                                syncToolbarState();
+                            }
+                        } catch (e) {}
+                    }
+                } else if (fieldName === 'jmCd' || fieldName === 'jmSeq' || fieldName === 'fstMeibYmd') {
+                    detailRows.forEach(dr => {
+                        dr.update({
+                            jmCd: d.jmCd,
+                            jmSeq: d.jmSeq,
+                            ymd: d.fstMeibYmd
+                        });
+                        if (detailCud) detailCud.markUpdated(dr);
+                    });
+                }
+            }
+
+            if (fieldName === 'medoYmd' || fieldName === 'medoAek' || fieldName === 'danAek') {
+                const rows = masterGrid.getRows().filter(r => !r.getData().isSummaryRow);
+                const idx = rows.indexOf(row);
+                const nextRow = (idx >= 0 && idx + 1 < rows.length) ? rows[idx + 1] : null;
+                if (nextRow) {
+                    nextRow.update({ medoYmd: d.medoYmd, medoAek: d.medoAek });
+                    if (masterCud) masterCud.markUpdated(nextRow);
+                }
+
+                if (d.medoYmd && Number(d.medoAek) > 0) {
+                    const changedMaster = masterCud ? masterCud.getChangedRows() : [];
+                    try {
+                        const res = await fetch(`${api}/medo-calc`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                corpGr: corpGr(),
+                                mcCode: d.mcCode || getMcCode(),
+                                jmCd: d.jmCd,
+                                jmSeq: d.jmSeq,
+                                ymd: d.ymd || d.fstMeibYmd,
+                                medoYmd: d.medoYmd,
+                                fundCd1: d.fundCd,
+                                fundCd2: nextRow ? nextRow.getData().fundCd : null,
+                                masterList: changedMaster
+                            })
+                        });
+                        if (res.ok) {
+                            const json = await res.json();
+                            if (json.dist1) {
+                                row.update({ b0311: json.dist1.b0311, b0308: json.dist1.b0308 });
+                            }
+                            if (nextRow && json.dist2) {
+                                nextRow.update({ b0311: json.dist2.b0311, b0308: json.dist2.b0308 });
+                            }
+                            lastLoadedDetailKey = null;
+                            await syncDetailGrid(row);
+                            const ymdStr = formatDateDot(d.ymd || d.fstMeibYmd);
+                            notify(`초과수익 배분비율은 1종이 ${json.retMsg || 'N'}입니다. (${ymdStr} 기준금액 처리)`, 'info');
+                        }
+                    } catch (e) {
+                        console.error('[W_JA040B] 매도 배분 계산 오류:', e);
+                    }
+                }
+            }
+            recalcSummaryRow();
+        }
+
+        function initMasterGrid() {
+            const el = pane.querySelector('#gridJa040bMaster');
+            if (!el || masterGrid) return;
+
+            masterGrid = new Tabulator(el, {
+                height: '100%',
+                layout: 'fitDataFill',
+                selectableRows: 1,
+                editTriggerEvent: 'click',
+                dataLoader: false,
+                rowFormatter: function (row) {
+                    const d = row.getData();
+                    if (d && d.isSummaryRow) {
+                        row.getElement().classList.add('aams-summary-row');
+                    }
+                },
+                columns: [
+                    {
+                        title: 'No.',
+                        headerSort: false,
+                        width: 45,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        formatter: cell => {
+                            const d = cell.getRow().getData();
+                            if (d && d.isSummaryRow) return '';
+                            const pos = cell.getRow().getPosition(true);
+                            return pos > 0 ? pos : '';
+                        }
+                    },
+                    {
+                        title: '종목코드',
+                        field: 'jmCd',
+                        width: 110,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        editor: 'input',
+                        editable: isMasterMainEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => cell.getRow().getData().isSummaryRow ? '' : (cell.getValue() || ''),
+                        cellEdited: cell => {
+                            if (masterCud) masterCud.markUpdated(cell.getRow());
+                            handleMasterItemChangedNext(cell.getRow(), 'jmCd');
+                        }
+                    },
+                    {
+                        title: '',
+                        field: 'p_xx_jm_cd',
+                        width: 34,
+                        minWidth: 34,
+                        maxWidth: 34,
+                        hozAlign: 'center',
+                        headerSort: false,
+                        resizable: false,
+                        formatter: cell => {
+                            const d = cell.getRow().getData();
+                            if (!d || d.isSummaryRow || d.fundEnm === '2종' || Number(d.pVisible) === 0) return '';
+                            return '<button type="button" class="btn-grid-addon btn-search" title="종목 검색"><i class="fa-solid fa-magnifying-glass"></i></button>';
+                        },
+                        cellClick: (e, cell) => {
+                            e.stopPropagation();
+                            const row = cell.getRow();
+                            const d = row.getData();
+                            if (!d || d.isSummaryRow || d.isDeleted || d.fundEnm === '2종' || Number(d.pVisible) === 0) return;
+                            openCodeSearch('jm_cd', 98, '', d.jmCd, (code, name) => {
+                                row.update({ jmCd: code, xxJmCd: name, jmNm: name });
+                                if (masterCud) masterCud.markUpdated(row);
+                                handleMasterItemChangedNext(row, 'jmCd');
+                            });
+                        }
+                    },
+                    {
+                        title: '종목명',
+                        field: 'xxJmCd',
+                        width: 210,
+                        hozAlign: 'left',
+                        headerHozAlign: 'center',
+                        formatter: cell => {
+                            const d = cell.getRow().getData();
+                            if (d && d.isSummaryRow) {
+                                return '<div style="text-align:center; font-weight:bold; width:100%;">합  계  금  액</div>';
+                            }
+                            return cell.getValue() || '';
+                        }
+                    },
+                    {
+                        title: '순<br>번',
+                        field: 'jmSeq',
+                        width: 48,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: isMasterMainEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => cell.getRow().getData().isSummaryRow ? '' : (cell.getValue() ?? ''),
+                        cellEdited: cell => {
+                            if (masterCud) masterCud.markUpdated(cell.getRow());
+                            handleMasterItemChangedNext(cell.getRow(), 'jmSeq');
+                        }
+                    },
+                    {
+                        title: '우선배분<br>기준일자',
+                        field: 'fstMeibYmd',
+                        width: 95,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-blue',
+                        cssClass: 'cell-text-blue',
+                        editor: window.aamsDateEditor || 'input',
+                        editable: isMasterMainEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => cell.getRow().getData().isSummaryRow ? '' : formatDateDot(cell.getValue()),
+                        cellEdited: cell => {
+                            if (window.aamsValidateDateCell && !window.aamsValidateDateCell(cell, masterGrid)) return;
+                            if (masterCud) masterCud.markUpdated(cell.getRow());
+                            handleMasterItemChangedNext(cell.getRow(), 'fstMeibYmd');
+                        }
+                    },
+                    {
+                        title: '',
+                        field: 'p_dd_fst_meib_ymd',
+                        width: 34,
+                        minWidth: 34,
+                        maxWidth: 34,
+                        hozAlign: 'center',
+                        headerSort: false,
+                        resizable: false,
+                        formatter: cell => {
+                            const d = cell.getRow().getData();
+                            if (!d || d.isSummaryRow || d.fundEnm === '2종' || Number(d.pVisible) === 0) return '';
+                            return '<button type="button" class="btn-grid-addon btn-cal" title="날짜 선택"><i class="fa-regular fa-calendar-days"></i></button>';
+                        },
+                        cellClick: (e, cell) => {
+                            e.stopPropagation();
+                            const row = cell.getRow();
+                            const d = row.getData();
+                            if (!d || d.isSummaryRow || d.isDeleted || d.fundEnm === '2종' || Number(d.pVisible) === 0) return;
+                            if (!window.AamsCalendar || !window.AamsCalendar.openDatePicker) return;
+                            window.AamsCalendar.openDatePicker({
+                                anchorEl: cell.getElement(),
+                                initialYmd: d.fstMeibYmd || '',
+                                format: 'dash',
+                                onSelect: selected => {
+                                    row.update({ fstMeibYmd: selected });
+                                    if (masterCud) masterCud.markUpdated(row);
+                                    handleMasterItemChangedNext(row, 'fstMeibYmd');
+                                }
+                            });
+                        }
+                    },
+                    {
+                        title: '(배분계산대상)<br>투자액면',
+                        field: 'aekm',
+                        width: 115,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: isMasterMainEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatNum(cell.getValue(), 0),
+                        cellEdited: cell => {
+                            if (masterCud) masterCud.markUpdated(cell.getRow());
+                            handleMasterItemChangedNext(cell.getRow(), 'aekm');
+                        }
+                    },
+                    {
+                        title: '취득금액',
+                        field: 'chuiAek',
+                        width: 115,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: isMasterMainEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatNum(cell.getValue(), 0),
+                        cellEdited: cell => {
+                            if (masterCud) masterCud.markUpdated(cell.getRow());
+                            handleMasterItemChangedNext(cell.getRow(), 'chuiAek');
+                        }
+                    },
+                    {
+                        title: '청약수수료',
+                        field: 'susu',
+                        width: 100,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: isMasterMainEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatNum(cell.getValue(), 0),
+                        cellEdited: cell => {
+                            if (masterCud) masterCud.markUpdated(cell.getRow());
+                            recalcSummaryRow();
+                        }
+                    },
+                    {
+                        title: '매도일자',
+                        field: 'medoYmd',
+                        width: 95,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-red',
+                        cssClass: 'cell-text-red',
+                        editor: window.aamsDateEditor || 'input',
+                        editable: isMasterMedoEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => cell.getRow().getData().isSummaryRow ? '' : formatDateDot(cell.getValue()),
+                        cellEdited: cell => {
+                            if (window.aamsValidateDateCell && !window.aamsValidateDateCell(cell, masterGrid)) return;
+                            if (masterCud) masterCud.markUpdated(cell.getRow());
+                            handleMasterItemChangedNext(cell.getRow(), 'medoYmd');
+                        }
+                    },
+                    {
+                        title: '',
+                        field: 'p_dd_medo_ymd',
+                        width: 34,
+                        minWidth: 34,
+                        maxWidth: 34,
+                        hozAlign: 'center',
+                        headerSort: false,
+                        resizable: false,
+                        formatter: cell => {
+                            const d = cell.getRow().getData();
+                            if (!d || d.isSummaryRow || d.fundEnm === '2종') return '';
+                            return '<button type="button" class="btn-grid-addon btn-cal" title="날짜 선택"><i class="fa-regular fa-calendar-days"></i></button>';
+                        },
+                        cellClick: (e, cell) => {
+                            e.stopPropagation();
+                            const row = cell.getRow();
+                            const d = row.getData();
+                            if (!d || d.isSummaryRow || d.isDeleted || d.fundEnm === '2종') return;
+                            if (!window.AamsCalendar || !window.AamsCalendar.openDatePicker) return;
+                            window.AamsCalendar.openDatePicker({
+                                anchorEl: cell.getElement(),
+                                initialYmd: d.medoYmd || '',
+                                format: 'dash',
+                                onSelect: selected => {
+                                    row.update({ medoYmd: selected });
+                                    if (masterCud) masterCud.markUpdated(row);
+                                    handleMasterItemChangedNext(row, 'medoYmd');
+                                }
+                            });
+                        }
+                    },
+                    {
+                        title: '매도액',
+                        field: 'medoAek',
+                        width: 115,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-red',
+                        cssClass: 'cell-text-red',
+                        editor: 'number',
+                        editable: isMasterMedoEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatNum(cell.getValue(), 0),
+                        cellEdited: cell => {
+                            if (masterCud) masterCud.markUpdated(cell.getRow());
+                            handleMasterItemChangedNext(cell.getRow(), 'medoAek');
+                        }
+                    },
+                    {
+                        title: '단수주<br>입금액',
+                        field: 'danAek',
+                        width: 95,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-red',
+                        cssClass: 'cell-text-red',
+                        editor: 'number',
+                        editable: isMasterMedoEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => cell.getRow().getData().isSummaryRow ? '' : formatNum(cell.getValue(), 0),
+                        cellEdited: cell => {
+                            if (masterCud) masterCud.markUpdated(cell.getRow());
+                            handleMasterItemChangedNext(cell.getRow(), 'danAek');
+                        }
+                    },
+                    {
+                        title: '우선배분<br>대상수익액',
+                        field: 'suikAek',
+                        width: 115,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-red',
+                        cssClass: 'cell-text-red',
+                        formatter: cell => {
+                            const d = cell.getRow().getData();
+                            if (!d || d.isSummaryRow || d.fundEnm === '2종' || (Number(d.medoAek) || 0) === 0) return '';
+                            const val = ((Number(d.medoAek) || 0) + (Number(d.danAek) || 0)) - (Number(d.chuiAek) || 0);
+                            return formatNum(val, 0);
+                        }
+                    },
+                    {
+                        title: '(생성기준)<br>인출일자',
+                        field: 'inchulYmd',
+                        width: 95,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        editor: window.aamsDateEditor || 'input',
+                        editable: isMasterMainEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => cell.getRow().getData().isSummaryRow ? '' : formatDateDot(cell.getValue()),
+                        cellEdited: cell => { if (masterCud) masterCud.markUpdated(cell.getRow()); }
+                    },
+                    {
+                        title: '종류',
+                        field: 'fundEnm',
+                        width: 55,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        formatter: cell => cell.getRow().getData().isSummaryRow ? '' : (cell.getValue() || '')
+                    },
+                    {
+                        title: '배분기준일',
+                        field: 'ymd',
+                        width: 95,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-green',
+                        cssClass: 'cell-text-green',
+                        formatter: cell => cell.getRow().getData().isSummaryRow ? '' : formatDateDot(cell.getValue())
+                    },
+                    {
+                        title: '손익차등<br>배분금액',
+                        field: 'b0311',
+                        width: 115,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-green',
+                        cssClass: 'cell-text-green',
+                        formatter: cell => cell.getRow().getData().isSummaryRow ? '' : formatNum(cell.getValue(), 0)
+                    },
+                    {
+                        title: '초과수익액',
+                        field: 'b0308',
+                        width: 110,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-green',
+                        cssClass: 'cell-text-green',
+                        formatter: cell => cell.getRow().getData().isSummaryRow ? '' : formatNum(cell.getValue(), 0)
+                    },
+                    {
+                        title: '경과<br>일수',
+                        field: 'a0413',
+                        width: 65,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-blue',
+                        cssClass: 'cell-text-blue',
+                        formatter: cell => cell.getRow().getData().isSummaryRow ? '' : (cell.getValue() ?? '')
+                    },
+                    {
+                        title: '우선배분<br>기준금액',
+                        field: 'b0307',
+                        width: 115,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-blue',
+                        cssClass: 'cell-text-blue',
+                        formatter: cell => formatNum(cell.getValue(), 0)
+                    },
+                    {
+                        title: '원본보전액',
+                        field: 'ccosts',
+                        width: 105,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-blue',
+                        cssClass: 'cell-text-blue',
+                        formatter: cell => formatNum(cell.getValue(), 0)
+                    },
+                    {
+                        title: '경과일우선<br>배분율(%)',
+                        field: 'b0306',
+                        width: 95,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-blue',
+                        cssClass: 'cell-text-blue',
+                        formatter: cell => cell.getRow().getData().isSummaryRow ? '' : formatNum(cell.getValue(), 5)
+                    }
+                ]
+            });
+
+            masterGrid.on('rowClick', (e, row) => {
+                const d = row ? row.getData() : null;
+                if (!d || d.isSummaryRow) return;
+                syncDetailGrid(row);
+            });
+
+            masterGrid.on('tableBuilt', () => {
+                if (window.AamsGridCudManager) {
+                    masterCud = new window.AamsGridCudManager(masterGrid, {
+                        keyFields: ['corpGr', 'mcCode', 'origJmCd', 'origJmSeq']
+                    });
+                }
+            });
+        }
+
+        function initDetailGrid() {
+            const el = pane.querySelector('#gridJa040bDetail');
+            if (!el || detailGrid) return;
+
+            detailGrid = new Tabulator(el, {
+                height: '100%',
+                layout: 'fitDataFill',
+                selectableRows: 1,
+                editTriggerEvent: 'click',
+                dataLoader: false,
+                columns: [
+                    {
+                        title: 'No.',
+                        headerSort: false,
+                        width: 45,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        formatter: cell => cell.getRow().getPosition(true) || ''
+                    },
+                    {
+                        title: '배분기준일',
+                        field: 'ymd',
+                        width: 95,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        editor: window.aamsDateEditor || 'input',
+                        editable: isDetailEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatDateDot(cell.getValue()),
+                        cellEdited: cell => {
+                            if (window.aamsValidateDateCell && !window.aamsValidateDateCell(cell, detailGrid)) return;
+                            if (detailCud) detailCud.markUpdated(cell.getRow());
+                        }
+                    },
+                    {
+                        title: '펀드코드',
+                        field: 'fundCd',
+                        width: 95,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        editor: 'input',
+                        editable: isDetailEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        cellEdited: cell => { if (detailCud) detailCud.markUpdated(cell.getRow()); }
+                    },
+                    {
+                        title: '',
+                        field: 'p_xx_fund_cd',
+                        width: 34,
+                        minWidth: 34,
+                        maxWidth: 34,
+                        hozAlign: 'center',
+                        headerSort: false,
+                        resizable: false,
+                        formatter: cell => {
+                            const d = cell.getRow().getData();
+                            if (!d || (!d.isNew && String(d.pVisible) !== '1')) return '';
+                            return '<button type="button" class="btn-grid-addon btn-search" title="펀드 검색"><i class="fa-solid fa-magnifying-glass"></i></button>';
+                        },
+                        cellClick: (e, cell) => {
+                            e.stopPropagation();
+                            const row = cell.getRow();
+                            const d = row.getData();
+                            if (!d || d.isDeleted || (!d.isNew && String(d.pVisible) !== '1')) return;
+                            const mc = (d.mcCode || getMcCode()).replace(/'/g, "''");
+                            openCodeSearch('fund_cd', 7, `mc_code = '${mc}' And fund_cd != '${mc}'`, d.fundCd, (code, name) => {
+                                row.update({ fundCd: code, xxFundCd: name, fundNm: name });
+                                if (detailCud) detailCud.markUpdated(row);
+                            });
+                        }
+                    },
+                    {
+                        title: '펀드명',
+                        field: 'xxFundCd',
+                        width: 220,
+                        hozAlign: 'left',
+                        headerHozAlign: 'center'
+                    },
+                    {
+                        title: '종류',
+                        field: 'xxFundEnm',
+                        width: 60,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center'
+                    },
+                    {
+                        title: '펀드<br>비중(%)',
+                        field: 'fundPer',
+                        width: 85,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        editor: 'number',
+                        editable: isDetailEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatNum(cell.getValue(), 3),
+                        cellEdited: cell => { if (detailCud) detailCud.markUpdated(cell.getRow()); }
+                    },
+                    {
+                        title: '손익차등<br>배분금액',
+                        field: 'b0311',
+                        width: 115,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-green',
+                        cssClass: 'cell-text-green',
+                        editor: 'number',
+                        editable: isDetailEditable,
+                        cellClick: window.aamsCellEdit || null,
+                        formatter: cell => formatNum(cell.getValue(), 0),
+                        cellEdited: cell => { if (detailCud) detailCud.markUpdated(cell.getRow()); }
+                    },
+                    {
+                        title: '초과수익액',
+                        field: 'b0308',
+                        width: 110,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-green',
+                        cssClass: 'cell-text-green',
+                        formatter: cell => formatNum(cell.getValue(), 0)
+                    },
+                    {
+                        title: '우선배분<br>기준금액',
+                        field: 'b0307',
+                        width: 115,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-blue',
+                        cssClass: 'cell-text-blue',
+                        formatter: cell => formatNum(cell.getValue(), 0)
+                    },
+                    {
+                        title: '원본보전액',
+                        field: 'ccosts',
+                        width: 105,
+                        hozAlign: 'right',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-blue',
+                        cssClass: 'cell-text-blue',
+                        formatter: cell => formatNum(cell.getValue(), 0)
+                    },
+                    {
+                        title: '우선배분<br>율(%)',
+                        field: 'b0306',
+                        width: 85,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        headerCssClass: 'col-hdr-blue',
+                        cssClass: 'cell-text-blue',
+                        formatter: cell => formatNum(cell.getValue(), 5)
+                    }
+                ]
+            });
+
+            detailGrid.on('tableBuilt', () => {
+                if (window.AamsGridCudManager) {
+                    detailCud = new window.AamsGridCudManager(detailGrid, {
+                        keyFields: ['corpGr', 'mcCode', 'jmCd', 'jmSeq', 'origFundCd', 'origYmd']
+                    });
+                }
+            });
+        }
+
+        async function loadMasterData() {
+            if (!masterGrid) return;
+            const mcCode = getMcCode();
+            if (!mcCode) {
+                notify('운용펀드를 선택해주세요.', 'warning');
+                return;
+            }
+            const cGr = corpGr();
+            if (!cGr) return;
+
+            try {
+                const res = await fetch(`${api}/master?corpGr=${encodeURIComponent(cGr)}&mcCode=${encodeURIComponent(mcCode)}`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+
+                lastLoadedDetailKey = null;
+                currentMasterRow = null;
+                if (detailGrid) detailGrid.clearData();
+
+                await masterGrid.setData(data || []);
+                if (masterCud) masterCud.reset();
+                recalcSummaryRow();
+
+                const cntEl = pane.querySelector('#ja040bMasterCount');
+                if (cntEl) cntEl.textContent = `${(data || []).length}건`;
+
+                hasSucceededSearch = true;
+
+                const firstRow = masterGrid.getRows().find(r => r.getData() && !r.getData().isSummaryRow);
+                if (firstRow) {
+                    masterGrid.deselectRow();
+                    firstRow.select();
+                    await syncDetailGrid(firstRow);
+                } else {
+                    syncToolbarState();
+                }
+            } catch (err) {
+                console.error('[W_JA040B] 조회 오류:', err);
+                notify('조회 중 오류가 발생했습니다.', 'error');
+            }
+        }
+
+        async function syncDetailGrid(row) {
+            if (!row) return;
+            const d = row.getData();
+            if (!d || d.isSummaryRow || d.isDeleted) return;
+
+            currentMasterRow = row;
+            syncToolbarState();
+
+            if (!d.jmCd || !d.fstMeibYmd || d.jmSeq === null || d.jmSeq === undefined) {
+                lastLoadedDetailKey = null;
+                if (detailGrid) detailGrid.clearData();
+                return;
+            }
+
+            const cGr = d.corpGr || corpGr();
+            const mcCode = d.mcCode || getMcCode();
+            const key = `${cGr}_${mcCode}_${d.jmCd}_${d.jmSeq}_${d.fstMeibYmd}`;
+            if (lastLoadedDetailKey === key) return;
+            lastLoadedDetailKey = key;
+
+            try {
+                const url = `${api}/detail?corpGr=${encodeURIComponent(cGr)}&mcCode=${encodeURIComponent(mcCode)}&jmCd=${encodeURIComponent(d.jmCd)}&jmSeq=${encodeURIComponent(d.jmSeq)}&ymd=${encodeURIComponent(d.fstMeibYmd)}`;
+                const res = await fetch(url);
+                const rows = res.ok ? await res.json() : [];
+                if (detailGrid) {
+                    await detailGrid.setData(rows);
+                    if (detailCud) detailCud.reset();
+                }
+            } catch (err) {
+                console.error('[W_JA040B] 상세 조회 오류:', err);
+                notify('상세 조회 중 오류가 발생했습니다.', 'error');
+            }
+        }
+
+        function addMasterRow() {
+            if (!masterGrid) return;
+            const mcCode = getMcCode();
+            if (!mcCode) {
+                notify('운용펀드를 먼저 선택하세요.', 'warning');
+                return;
+            }
+            const summaryRow = masterGrid.getRows().find(r => r.getData() && r.getData().isSummaryRow);
+            const rowObj = {
+                corpGr: corpGr(),
+                mcCode: mcCode,
+                jmSeq: 1,
+                fstMeibYmd: getEvalYmd(),
+                pVisible: 1,
+                isNew: true,
+                rowStatus: 'C'
+            };
+            if (masterCud) {
+                masterCud.addRow(rowObj, true, summaryRow);
+            } else {
+                masterGrid.addRow(rowObj, true, summaryRow);
+            }
+            recalcSummaryRow();
+        }
+
+        function addDetailRow() {
+            if (!detailGrid || !currentMasterRow) {
+                notify('상단 투자종목 행을 먼저 선택하세요.', 'warning');
+                return;
+            }
+            const md = currentMasterRow.getData();
+            if (!md || md.isSummaryRow || md.isDeleted) return;
+            const rowObj = {
+                corpGr: corpGr(),
+                mcCode: md.mcCode || getMcCode(),
+                jmCd: md.jmCd,
+                jmSeq: md.jmSeq,
+                ymd: md.fstMeibYmd,
+                pVisible: '1',
+                isNew: true,
+                rowStatus: 'C'
+            };
+            if (detailCud) detailCud.addRow(rowObj, true);
+            else detailGrid.addRow(rowObj, true);
+        }
+
+        async function saveAll() {
+            const masterList = (masterCud ? masterCud.getChangedRows() : []).filter(d => !d.isSummaryRow);
+            const detailList = detailCud ? detailCud.getChangedRows() : [];
+
+            if (masterList.length === 0 && detailList.length === 0) {
+                notify('변경된 내역이 없습니다.', 'info');
+                return;
+            }
+
+            try {
+                const res = await fetch(`${api}/save`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        corpGr: corpGr(),
+                        mcCode: getMcCode(),
+                        masterList: masterList,
+                        detailList: detailList
+                    })
+                });
+                const json = await res.json();
+                if (!res.ok || !json.success) {
+                    throw new Error(json.message || '저장에 실패했습니다.');
+                }
+                notify('저장되었습니다.', 'success');
+                lastLoadedDetailKey = null;
+                await loadMasterData();
+            } catch (err) {
+                console.error('[W_JA040B] 저장 오류:', err);
+                notify(err.message || '저장 중 오류가 발생했습니다.', 'error');
+            }
+        }
+
+        function bindFilterCodeSearch() {
+            const cGr = corpGr();
+            const ym = String(workDate || '').replace(/\D/g, '').substring(0, 6);
+            const addWhere = `(t1.fund_cd in (select mc_code from aams.tjm0aa where corp_gr='${cGr}') OR to_char(t1.fst_seolj_ymd,'yyyymm')='${ym}')`;
+            const inputEl = pane.querySelector('#filterXx');
+            const btnEl = pane.querySelector('#btnCodeSearchXx');
+            const nameEl = pane.querySelector('#textXxName');
+            if (!inputEl) return;
+
+            const openMcSearch = () => {
+                openCodeSearch('rcd', 50, addWhere, inputEl.value, (code, name) => {
+                    inputEl.value = code || '';
+                    if (nameEl) nameEl.textContent = name || '';
+                });
+            };
+            if (btnEl) {
+                btnEl.addEventListener('click', e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    openMcSearch();
+                });
+            }
+            inputEl.addEventListener('keydown', e => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    openMcSearch();
+                }
+            });
+        }
+
+        // 서브 그리드 detailNav 핸들러
+        pane.onDetailAdd = addDetailRow;
+        pane.onDetailCopy = function () {
+            if (!detailGrid) return;
+            const sel = detailGrid.getSelectedRows();
+            if (!sel || sel.length === 0) {
+                notify('복사할 행을 먼저 선택해주세요.', 'warning');
+                return;
+            }
+            const src = Object.assign({}, sel[0].getData(), {
+                isNew: true,
+                isUpdated: false,
+                isDeleted: false,
+                rowStatus: 'C',
+                pVisible: '1',
+                origFundCd: null,
+                origYmd: null
+            });
+            if (detailCud) detailCud.addRow(src, true);
+            else detailGrid.addRow(src, true);
+        };
+        pane.onDetailDelete = function () {
+            if (!detailGrid) return;
+            const sel = detailGrid.getSelectedRows();
+            if (!sel || sel.length === 0) {
+                notify('삭제할 행을 선택하세요.', 'warning');
+                return;
+            }
+            if (detailCud) detailCud.markDeleted(sel[0]);
+            else sel[0].delete();
+        };
+
+        // 상단 공통 툴바 계약 바인딩
+        pane.onSearch = loadMasterData;
+        pane.onInput = addMasterRow;
+        pane.onDelete = function () {
+            if (!masterGrid) return;
+            const sel = masterGrid.getSelectedRows();
+            if (!sel || sel.length === 0 || sel[0].getData().isSummaryRow) {
+                notify('삭제할 행을 선택하세요.', 'warning');
+                return;
+            }
+            if (masterCud) masterCud.markDeleted(sel[0]);
+            else sel[0].delete();
+            recalcSummaryRow();
+        };
+        pane.onSave = saveAll;
+        pane.onExcel = function () {
+            if (masterGrid) {
+                masterGrid.download('xlsx', `손익차등_투자종목_${String(workDate || '').replace(/\D/g, '')}.xlsx`, {
+                    sheetName: '투자종목'
+                });
+            }
+        };
+        pane.onClear = pane.onRefresh = function () {
+            if (masterGrid) masterGrid.clearData();
+            if (detailGrid) detailGrid.clearData();
+            if (masterCud) masterCud.reset();
+            if (detailCud) detailCud.reset();
+            lastLoadedDetailKey = null;
+            currentMasterRow = null;
+            hasSucceededSearch = false;
+
+            const cntEl = pane.querySelector('#ja040bMasterCount');
+            if (cntEl) cntEl.textContent = '0건';
+
+            syncToolbarState();
+            notify('화면이 초기화되었습니다.', 'info');
+        };
+
+        function init() {
+            if (initialized) return;
+            initialized = true;
+            if (window.AamsSplitter && typeof window.AamsSplitter.initAll === 'function') {
+                window.AamsSplitter.initAll(pane);
+            }
+            bindFilterCodeSearch();
+            initMasterGrid();
+            initDetailGrid();
+            syncToolbarState();
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
+    })();
+    </script>
+</div>
+</html>

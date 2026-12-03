@@ -1,0 +1,262 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.kfp.aams.domain.differentialprofit.mapper.Ja040bMapper">
+
+    <!-- 1. 상단 마스터 목록 조회 (d_ja040b1.srd) -->
+    <select id="selectMasterList" resultType="com.kfp.aams.domain.differentialprofit.dto.Ja040bMasterDto">
+        WITH with_aa AS (
+             SELECT ta.JM_CD
+                  , ta.JM_SEQ
+                  , ta.MC_CODE
+                  , ta.FUND_CD
+                  , ta.FUND_ENM
+                  , MAX(ta.YMD)      AS YMD
+                  , MAX(ta.FUND_PER) AS JA_PER
+                  , SUM(ta.B0306)    AS B0306
+                  , SUM(ta.B0307)    AS B0307
+                  , SUM(ta.CCOSTS)   AS CCOSTS
+                  , SUM(ta.B0308)    AS B0308
+                  , SUM(ta.B0311)    AS B0311
+               FROM aams.TJT0AA ta
+              WHERE ta.CORP_GR = #{corpGr}
+                AND ta.YMD = (
+                        SELECT MAX(tb.YMD)
+                          FROM aams.TJT0AA tb
+                         WHERE tb.CORP_GR = #{corpGr}
+                           AND tb.JM_CD   = ta.JM_CD
+                           AND tb.MC_CODE = #{mcCode}
+                           AND tb.JM_SEQ  = ta.JM_SEQ
+                    )
+              GROUP BY ta.JM_CD
+                     , ta.JM_SEQ
+                     , ta.MC_CODE
+                     , ta.FUND_CD
+                     , ta.FUND_ENM
+        )
+        SELECT t1.CORP_GR
+             , t1.MC_CODE
+             , t1.JM_CD
+             , t1.JM_CD                                 AS orig_jm_cd
+             , t1.JM_SEQ
+             , t1.JM_SEQ                                AS orig_jm_seq
+             , t1.JM_NM                                 AS xx_jm_cd
+             , TO_CHAR(t1.FST_MEIB_YMD, 'YYYY-MM-DD')   AS fst_meib_ymd
+             , t1.A0413
+             , t1.B03C1
+             , t1.AEKM
+             , t1.CHUI_AEK
+             , TO_CHAR(t1.INCHUL_YMD, 'YYYY-MM-DD')     AS inchul_ymd
+             , TO_CHAR(t1.MEDO_YMD, 'YYYY-MM-DD')       AS medo_ymd
+             , t1.MEDO_AEK
+             , t1.DAN_AEK
+             , t1.SUSU
+             , tt.FUND_CD
+             , tt.FUND_ENM
+             , TO_CHAR(tt.YMD, 'YYYY-MM-DD')            AS ymd
+             , tt.JA_PER
+             , tt.B0306
+             , tt.B0307
+             , tt.CCOSTS
+             , tt.B0308
+             , tt.B0311
+             , 1                                        AS p_visible
+          FROM aams.TJM0AA t1
+          LEFT OUTER JOIN with_aa tt
+            ON tt.JM_CD   = t1.JM_CD
+           AND tt.JM_SEQ  = t1.JM_SEQ
+           AND tt.MC_CODE = t1.MC_CODE
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.MC_CODE = #{mcCode}
+         ORDER BY t1.JM_CD ASC
+                , t1.JM_SEQ ASC
+                , tt.FUND_ENM ASC
+    </select>
+
+    <!-- 2. 하단 상세 목록 조회 (d_ja040b2.srd) -->
+    <select id="selectDetailList" resultType="com.kfp.aams.domain.differentialprofit.dto.Ja040bDetailDto">
+        SELECT t1.CORP_GR
+             , t1.MC_CODE
+             , t1.JM_CD
+             , t1.JM_SEQ
+             , t1.FUND_CD
+             , t1.FUND_CD                       AS orig_fund_cd
+             , fd.FUND_NM                       AS xx_fund_cd
+             , t1.FUND_ENM                      AS xx_fund_enm
+             , TO_CHAR(t1.YMD, 'YYYY-MM-DD')    AS ymd
+             , TO_CHAR(t1.YMD, 'YYYY-MM-DD')    AS orig_ymd
+             , t1.FUND_PER
+             , t1.B0306
+             , t1.B0307
+             , t1.CCOSTS
+             , t1.B0308
+             , t1.B0311
+             , CASE WHEN t1.YMD = TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')
+                    THEN '1'
+                    ELSE '0' END                AS p_visible
+          FROM aams.TJT0AA t1
+          JOIN aams.SZM0FD fd
+            ON fd.CORP_GR = t1.CORP_GR
+           AND fd.FUND_CD = t1.FUND_CD
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.YMD     &gt;= TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')
+           AND t1.JM_CD   = #{jmCd}
+           AND t1.MC_CODE = #{mcCode}
+           AND t1.JM_SEQ  = #{jmSeq}
+         ORDER BY t1.YMD ASC
+                , t1.FUND_CD ASC
+    </select>
+
+    <!-- 3. 신규 종목 입력 시 하위 1종/2종 펀드 자동 생성용 조회 -->
+    <select id="selectDefaultSubFunds" resultType="java.util.HashMap">
+        SELECT t1.FUND_CD  AS fundCd
+             , t1.FUND_NM  AS fundNm
+             , t1.FUND_ENM AS fundEnm
+          FROM aams.SZM0FD t1
+         WHERE t1.CORP_GR  = #{corpGr}
+           AND t1.MC_CODE  = #{mcCode}
+           AND t1.FUND_CD != t1.MC_CODE
+         ORDER BY t1.FUND_ENM DESC
+    </select>
+
+    <!-- 4. 프로시저 실행 후 TJT0AA 배분결과 재조회 -->
+    <select id="selectTjt0aaDistribution" resultType="java.util.HashMap">
+        SELECT B0311 AS b0311
+             , B0308 AS b0308
+          FROM aams.TJT0AA t1
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.YMD     = TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')
+           AND t1.FUND_CD = #{fundCd}
+           AND t1.JM_CD   = #{jmCd}
+           AND t1.MC_CODE = #{mcCode}
+           AND t1.JM_SEQ  = #{jmSeq}
+         FETCH FIRST 1 ROWS ONLY
+    </select>
+
+    <!-- 5. 매도 배분 프로시저 호출 (aams.SR_SKKP010_950_COM_JM) -->
+    <select id="callComJmProcedure" statementType="CALLABLE" parameterType="java.util.Map">
+        { CALL aams.SR_SKKP010_950_COM_JM(
+            #{corpGr, mode=IN, jdbcType=VARCHAR},
+            #{ymd, mode=IN, jdbcType=VARCHAR},
+            #{mcCode, mode=IN, jdbcType=VARCHAR},
+            #{currency, mode=IN, jdbcType=VARCHAR},
+            #{overPer, mode=IN, jdbcType=NUMERIC},
+            #{medoYmd, mode=IN, jdbcType=VARCHAR},
+            #{retMsg, mode=OUT, jdbcType=VARCHAR}
+        ) }
+    </select>
+
+    <!-- 6. 마스터 등록/수정/삭제 (aams.TJM0AA) -->
+    <insert id="insertMaster">
+        INSERT INTO aams.TJM0AA (
+            CORP_GR
+          , MC_CODE
+          , JM_CD
+          , JM_SEQ
+          , JM_NM
+          , FST_MEIB_YMD
+          , A0413
+          , B03C1
+          , AEKM
+          , CHUI_AEK
+          , INCHUL_YMD
+          , MEDO_YMD
+          , MEDO_AEK
+          , DAN_AEK
+          , SUSU
+        ) VALUES (
+            #{corpGr}
+          , #{mcCode}
+          , #{jmCd}
+          , #{jmSeq}
+          , #{xxJmCd, jdbcType=VARCHAR}
+          , TO_DATE(REGEXP_REPLACE(NULLIF(#{fstMeibYmd, jdbcType=VARCHAR}, ''), '[^0-9]', ''), 'YYYYMMDD')
+          , #{a0413, jdbcType=NUMERIC}
+          , #{b03c1, jdbcType=NUMERIC}
+          , #{aekm, jdbcType=NUMERIC}
+          , #{chuiAek, jdbcType=NUMERIC}
+          , TO_DATE(REGEXP_REPLACE(NULLIF(#{inchulYmd, jdbcType=VARCHAR}, ''), '[^0-9]', ''), 'YYYYMMDD')
+          , TO_DATE(REGEXP_REPLACE(NULLIF(#{medoYmd, jdbcType=VARCHAR}, ''), '[^0-9]', ''), 'YYYYMMDD')
+          , #{medoAek, jdbcType=NUMERIC}
+          , #{danAek, jdbcType=NUMERIC}
+          , #{susu, jdbcType=NUMERIC}
+        )
+    </insert>
+
+    <update id="updateMaster">
+        UPDATE aams.TJM0AA
+           SET JM_CD        = #{jmCd}
+             , JM_SEQ       = #{jmSeq}
+             , JM_NM        = #{xxJmCd, jdbcType=VARCHAR}
+             , FST_MEIB_YMD = TO_DATE(REGEXP_REPLACE(NULLIF(#{fstMeibYmd, jdbcType=VARCHAR}, ''), '[^0-9]', ''), 'YYYYMMDD')
+             , A0413        = #{a0413, jdbcType=NUMERIC}
+             , B03C1        = #{b03c1, jdbcType=NUMERIC}
+             , AEKM         = #{aekm, jdbcType=NUMERIC}
+             , CHUI_AEK     = #{chuiAek, jdbcType=NUMERIC}
+             , INCHUL_YMD   = TO_DATE(REGEXP_REPLACE(NULLIF(#{inchulYmd, jdbcType=VARCHAR}, ''), '[^0-9]', ''), 'YYYYMMDD')
+             , MEDO_YMD     = TO_DATE(REGEXP_REPLACE(NULLIF(#{medoYmd, jdbcType=VARCHAR}, ''), '[^0-9]', ''), 'YYYYMMDD')
+             , MEDO_AEK     = #{medoAek, jdbcType=NUMERIC}
+             , DAN_AEK      = #{danAek, jdbcType=NUMERIC}
+             , SUSU         = #{susu, jdbcType=NUMERIC}
+         WHERE CORP_GR = #{corpGr}
+           AND MC_CODE = #{mcCode}
+           AND JM_CD   = #{origJmCd}
+           AND JM_SEQ  = #{origJmSeq}
+    </update>
+
+    <delete id="deleteMaster">
+        DELETE FROM aams.TJM0AA
+         WHERE CORP_GR = #{corpGr}
+           AND MC_CODE = #{mcCode}
+           AND JM_CD   = #{jmCd}
+           AND JM_SEQ  = #{jmSeq}
+    </delete>
+
+    <!-- 7. 상세 등록/수정/삭제 (aams.TJT0AA) -->
+    <insert id="insertDetail">
+        INSERT INTO aams.TJT0AA (
+            CORP_GR
+          , MC_CODE
+          , JM_CD
+          , JM_SEQ
+          , FUND_CD
+          , FUND_ENM
+          , YMD
+          , FUND_PER
+        ) VALUES (
+            #{corpGr}
+          , #{mcCode}
+          , #{jmCd}
+          , #{jmSeq}
+          , #{fundCd}
+          , #{xxFundEnm, jdbcType=VARCHAR}
+          , TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')
+          , #{fundPer, jdbcType=NUMERIC}
+        )
+    </insert>
+
+    <update id="updateDetail">
+        UPDATE aams.TJT0AA
+           SET FUND_CD  = #{fundCd}
+             , FUND_ENM = #{xxFundEnm, jdbcType=VARCHAR}
+             , YMD      = TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')
+             , FUND_PER = #{fundPer, jdbcType=NUMERIC}
+         WHERE CORP_GR = #{corpGr}
+           AND MC_CODE = #{mcCode}
+           AND JM_CD   = #{jmCd}
+           AND JM_SEQ  = #{jmSeq}
+           AND FUND_CD = #{origFundCd}
+           AND YMD     = TO_DATE(REGEXP_REPLACE(#{origYmd}, '[^0-9]', ''), 'YYYYMMDD')
+    </update>
+
+    <delete id="deleteDetail">
+        DELETE FROM aams.TJT0AA
+         WHERE CORP_GR = #{corpGr}
+           AND MC_CODE = #{mcCode}
+           AND JM_CD   = #{jmCd}
+           AND JM_SEQ  = #{jmSeq}
+           AND FUND_CD = #{fundCd}
+           AND YMD     = TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')
+    </delete>
+
+</mapper>

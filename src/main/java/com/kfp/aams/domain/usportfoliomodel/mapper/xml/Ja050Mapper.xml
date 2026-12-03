@@ -1,0 +1,266 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.kfp.aams.domain.usportfoliomodel.mapper.Ja050Mapper">
+
+    <!-- 1. 좌상단 점검대상 펀드 목록 (d_ja050_1.srd) -->
+    <select id="selectMasterList" resultType="com.kfp.aams.domain.usportfoliomodel.dto.Ja050MasterDto">
+        SELECT DISTINCT t1.CORP_GR
+             , ck.FUND_CD
+             , t1.FUND_NM AS xx_fund_cd
+             , TO_CHAR(t1.HAEJI_YMD, 'YYYY-MM-DD') AS haeji_ymd
+             , F_FUND_COLOR(t1.CORP_GR, t1.FUND_CD, TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')) AS fund_color
+             , 536870912 AS bcolor
+          FROM SZM0IA t1
+          LEFT OUTER JOIN SZX2CK ck
+            ON ck.CORP_GR = t1.CORP_GR
+           AND ck.FUND_CD = t1.FUND_CD
+          JOIN SZX0AA aa
+            ON aa.CORP_GR = t1.CORP_GR
+         WHERE NVL(t1.HAEJI_YMD, TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD') + 1) &gt; TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')
+           AND NVL(ck.AG_AEK, 0) != NVL(ck.MASTER_AEK, 0)
+           AND NVL(aa.EYMD, TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD') + 1) &gt; TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')
+         ORDER BY t1.CORP_GR ASC
+                , ck.FUND_CD ASC
+    </select>
+
+    <!-- 1-1. 최종 기준가계산일 기준 완료 회사 상태행 (w_ja050.srw retrieveend) -->
+    <select id="selectCompletedCorps" resultType="com.kfp.aams.domain.usportfoliomodel.dto.Ja050MasterDto">
+        SELECT t1.CORP_GR
+             , '' AS fund_cd
+             , '최종 기준가계산일 : ' || TO_CHAR(t1.GIJUNGA_YMD, 'YYYY.MM.DD') AS xx_fund_cd
+             , NULL AS haeji_ymd
+             , 0 AS fund_color
+             , 16443110 AS bcolor
+          FROM SZX0AA t1
+         WHERE t1.GIJUNGA_YMD &gt;= TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')
+         ORDER BY t1.CORP_GR ASC
+    </select>
+
+    <!-- 1-2. 미완료 회사 점검일자 상태행 (w_ja050.srw retrieveend) -->
+    <select id="selectPendingCorps" resultType="com.kfp.aams.domain.usportfoliomodel.dto.Ja050MasterDto">
+        SELECT t1.CORP_GR
+             , '' AS fund_cd
+             , TO_CHAR(t1.CHECK_YMD, 'YYYY.MM.DD') || '일 점검' AS xx_fund_cd
+             , NULL AS haeji_ymd
+             , 0 AS fund_color
+             , 12632256 AS bcolor
+          FROM SZX0AA t1
+         WHERE t1.GIJUNGA_YMD &lt; TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')
+         ORDER BY t1.CORP_GR ASC
+    </select>
+
+    <!-- 2. 우상단 자가진단 에러 메시지 (d_ja050_4.srd) -->
+    <select id="selectErrList" resultType="java.util.LinkedHashMap">
+        SELECT DISTINCT ck.CORP_GR AS "corpGr"
+             , ck.ERR_MSG AS "errMsg"
+             , ck.COLOR AS "color"
+          FROM SZX3CK ck
+         WHERE ck.CORP_GR = #{corpGr}
+         ORDER BY ck.COLOR ASC
+                , ck.ERR_MSG ASC
+    </select>
+
+    <!-- 3. 좌하단 점검계정 목록 (d_ja050_3.srd) -->
+    <select id="selectGwamokList" resultType="java.util.LinkedHashMap">
+        SELECT DISTINCT ck.GWAMOK AS "gwamok"
+             , gm.GWAMOK_NM AS "gwamokNm"
+          FROM SZX1CK ck
+          JOIN SZX0GM gm
+            ON gm.GWAMOK = ck.GWAMOK
+         WHERE ck.CORP_GR = #{corpGr}
+         ORDER BY ck.GWAMOK ASC
+    </select>
+
+    <!-- 4. 우하단 계정별 차이 내역 (d_ja050_2.srd) -->
+    <select id="selectDetailList" resultType="com.kfp.aams.domain.usportfoliomodel.dto.Ja050DetailDto">
+        SELECT ck.CORP_GR
+             , ck.GWAMOK
+             , SUM(ck.MASTER_AEK) AS master_aek
+             , SUM(ck.AG_AEK) AS ag_aek
+             , CASE WHEN ck.GWAMOK = '18-00' THEN '대용증권수량'
+                    ELSE f_gwamok_nm(#{corpGr}, ck.GWAMOK, 'tr_co_cd')
+               END AS gwamok_nm
+             , ck.FUND_CURRENCY
+          FROM SZX1CK ck
+         WHERE ck.CORP_GR = #{corpGr}
+           AND ck.FUND_CD = #{fundCd}
+         GROUP BY ck.CORP_GR
+                , ck.GWAMOK
+                , ck.FUND_CURRENCY
+        HAVING NVL(SUM(ck.MASTER_AEK), 0) != NVL(SUM(ck.AG_AEK), 0)
+         ORDER BY ck.GWAMOK ASC
+    </select>
+
+    <!-- 4-1. 우하단 체크구분별 상세 (d_ja050_2a.srd) -->
+    <select id="selectDetailSubList" resultType="com.kfp.aams.domain.usportfoliomodel.dto.Ja050DetailSubDto">
+        SELECT t1.CORP_GR
+             , t1.CHK_NO
+             , t1.CHK_GB
+             , t1.FUND_CURRENCY
+             , t2.CHK_GB_NM
+             , t3.SEBU_CD_NM AS szx0gr_sebu_cd_nm
+             , SUM(t1.MASTER_AEK) AS master_aek
+          FROM SZX1CK t1
+          LEFT OUTER JOIN SZX0GR t3
+            ON t3.GR_CD = '90'
+           AND t3.SEBU_CD = t1.CHK_NO
+          JOIN SZX0CK t2
+            ON t2.CHK_NO = t1.CHK_NO
+           AND t2.CHK_GB = t1.CHK_GB
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.FUND_CD = #{fundCd}
+           AND t1.GWAMOK = #{gwamok}
+         GROUP BY t1.CORP_GR
+                , t1.CHK_NO
+                , t1.CHK_GB
+                , t1.FUND_CURRENCY
+                , t2.CHK_GB_NM
+                , t3.SEBU_CD_NM
+         ORDER BY t1.CHK_NO ASC
+                , t1.CHK_GB ASC
+    </select>
+
+    <!-- 5. 결과요약 팝업 조회 (d_ja050_s1.srd) -->
+    <select id="selectSummaryList" resultType="com.kfp.aams.domain.usportfoliomodel.dto.Ja050SummaryDto">
+        SELECT t1.CORP_GR
+             , t1.FUND_CD
+             , t1.FUND_NM AS xx_fund_cd
+             , TO_CHAR(t1.HAEJI_YMD, 'YYYY-MM-DD') AS haeji_ymd
+             , t1.GWAMOK
+             , t1.MASTER_AEK
+             , t1.AG_AEK
+             , t1.GWAMOK_NM
+             , f_fund_color(t1.CORP_GR, t1.FUND_CD, TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')) AS fund_color
+             , 536870912 AS bcolor
+             , '최종 기준가계산일 : ' || TO_CHAR(t2.GIJUNGA_YMD, 'YYYY.MM.DD') AS gijunga_ymd
+          FROM (
+              SELECT DISTINCT t1.CORP_GR
+                   , ck.FUND_CD
+                   , t1.FUND_NM
+                   , t1.HAEJI_YMD
+                   , t2.GWAMOK
+                   , SUM(t2.MASTER_AEK) AS master_aek
+                   , SUM(t2.AG_AEK) AS ag_aek
+                   , CASE WHEN t2.GWAMOK = '18-00' THEN '대용증권수량'
+                          ELSE f_gwamok_nm(t1.CORP_GR, t2.GWAMOK, 'tr_co_cd')
+                     END AS gwamok_nm
+                FROM SZM0IA t1
+                LEFT OUTER JOIN SZX2CK ck
+                  ON ck.CORP_GR = t1.CORP_GR
+                 AND ck.FUND_CD = t1.FUND_CD
+                JOIN SZX1CK t2
+                  ON t2.CORP_GR = t1.CORP_GR
+                 AND t2.FUND_CD = t1.FUND_CD
+                 AND t2.GWAMOK = ck.GWAMOK
+               WHERE NVL(ck.MASTER_AEK, 0) != NVL(ck.AG_AEK, 0)
+               GROUP BY t1.CORP_GR
+                      , ck.FUND_CD
+                      , t1.FUND_NM
+                      , t1.HAEJI_YMD
+                      , t2.GWAMOK
+                      , t2.FUND_CURRENCY
+              HAVING NVL(SUM(t2.MASTER_AEK), 0) != NVL(SUM(t2.AG_AEK), 0)
+          ) t1
+          JOIN SZX0AA t2
+            ON t2.CORP_GR = t1.CORP_GR
+         WHERE t2.GIJUNGA_YMD &gt;= TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')
+         ORDER BY t1.CORP_GR ASC
+                , t1.FUND_CD ASC
+    </select>
+
+    <!-- 6. 팝업용 회사 현재일자 조회 (w_ja050_popup.srw ue_open) -->
+    <select id="selectCorpHyunYmd" resultType="java.lang.String">
+        SELECT TO_CHAR(t1.HYUN_YMD, 'YYYY-MM-DD')
+          FROM SZX0AA t1
+         WHERE t1.CORP_GR = #{corpGr}
+    </select>
+
+    <!-- 7. 팝업 좌측 원장 내역 조회 (d_ja050_p1.srd) -->
+    <select id="selectPopupLedgerList" resultType="com.kfp.aams.domain.usportfoliomodel.dto.Ja050PopupLedgerDto">
+        SELECT t1.CORP_GR
+             , TO_CHAR(t1.YMD, 'YYYY-MM-DD') AS ymd
+             , t1.WORK_GB
+             , t1.FUND_CD
+             , t1.FUND_CURRENCY
+             , t1.GWAMOK
+             , t1.CHADAE_GB
+             , t1.JUNJ
+             , t1.DR_AEK
+             , t1.CR_AEK
+             , f_dangj(t1.CHADAE_GB, 0, t1.DR_AEK, t1.CR_AEK) AS dang
+             , f_dangj(t1.CHADAE_GB, t1.JUNJ, t1.DR_AEK, t1.CR_AEK) AS dangj
+          FROM SKM0AG t1
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.YMD BETWEEN ADD_MONTHS(TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD'), -12)
+                          AND TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')
+           AND t1.FUND_CD = #{fundCd}
+           AND t1.GWAMOK = #{gwamok}
+         ORDER BY t1.YMD DESC
+                , t1.WORK_GB DESC
+    </select>
+
+    <!-- 8. 팝업 우측 분개 조회용 프로시저 (SR_AC_POPUP) -->
+    <select id="callSrAcPopup" statementType="CALLABLE" parameterType="java.util.Map">
+        { CALL SR_AC_POPUP(
+            #{corpGr, mode=IN, jdbcType=VARCHAR},
+            #{rtKey, mode=IN, jdbcType=VARCHAR},
+            #{ymdDot, mode=IN, jdbcType=VARCHAR},
+            #{fundCd, mode=IN, jdbcType=VARCHAR},
+            #{procStep, mode=IN, jdbcType=VARCHAR}
+        ) }
+    </select>
+
+    <!-- 9. 팝업 우측 분개 내역 조회 (d_ja050_p2.srd) -->
+    <select id="selectPopupJournalList" resultType="com.kfp.aams.domain.usportfoliomodel.dto.Ja050PopupJournalDto">
+        SELECT c_13 AS work_gb
+             , c_03 AS tr_cd
+             , c_03 || ' ' || c_04 AS tr_nm
+             , c_05 AS jekyo_cd
+             , CASE WHEN NVL(c_07, 'null') = 'null' THEN '' ELSE '종목:' || c_07 END AS jm_cd
+             , CASE WHEN c_09 IS NULL THEN '' ELSE c_10 || ' [' || c_09 || ']' END AS dr_gwamok
+             , CASE WHEN c_11 IS NULL THEN '' ELSE c_12 || ' [' || c_11 || ']' END AS cr_gwamok
+             , n_01 AS sort_key
+             , n_02 AS seq_no
+             , n_03 AS chasu
+             , n_05 AS dr_aek
+             , n_07 AS cr_aek
+             , n_20 AS proc_step
+             , CASE WHEN c_09 = #{gwamok} THEN 255 ELSE 0 END AS dr_color
+             , CASE WHEN c_11 = #{gwamok} THEN 255 ELSE 0 END AS cr_color
+          FROM GZZXSRT t1
+         WHERE RT_KEY = #{rtKey}
+         ORDER BY c_13 ASC
+                , c_03 ASC
+                , n_02 ASC
+                , jm_cd ASC
+                , n_01 ASC
+    </select>
+
+    <!-- 10. 진단처리 대상 회사 목록 (w_ja050.srw cb_2) -->
+    <select id="selectDiagnoseTargets" resultType="java.util.LinkedHashMap">
+        SELECT CORP_GR AS "corpGr"
+             , COMPANY_NAME AS "companyName"
+          FROM SZX0AA
+         WHERE GIJUNGA_YMD &gt;= TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')
+         ORDER BY CORP_GR ASC
+    </select>
+
+    <!-- 11. 진단처리 프로시저 (SR_JA050) -->
+    <select id="callSrJa050" statementType="CALLABLE" parameterType="java.util.Map">
+        { CALL SR_JA050(
+            #{corpGr, mode=IN, jdbcType=VARCHAR},
+            #{ymdDot, mode=IN, jdbcType=VARCHAR},
+            #{adjustYn, mode=IN, jdbcType=VARCHAR},
+            #{retMsg, mode=OUT, jdbcType=VARCHAR}
+        ) }
+    </select>
+
+    <!-- 12. 회사별 진단 에러 건수 확인 -->
+    <select id="countCorpErrors" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+          FROM SZX3CK
+         WHERE CORP_GR = #{corpGr}
+    </select>
+
+</mapper>

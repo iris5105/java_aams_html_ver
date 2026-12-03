@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.kfp.aams.domain.differentialprofit.mapper.Uznr041Mapper">
+
+    <!-- 1. 달력 강조일자 조회 (w_uznr041.srw dw_c::ue_getdate) -->
+    <select id="selectHighlightDates" resultType="java.lang.String">
+        SELECT DISTINCT TO_CHAR(t1.TR_YMD, 'YYYY-MM-DD')
+          FROM aams.SKT0BU_MC t1
+         WHERE t1.CORP_GR = #{corpGr}
+         ORDER BY 1 DESC
+    </select>
+
+    <!-- 2. 펀드 목록 및 기준가 조회 (d_uznr041_1.srd) -->
+    <select id="selectFundList" resultType="com.kfp.aams.domain.differentialprofit.dto.Uznr041Dto">
+        WITH with_ag AS (
+            SELECT ta.FUND_CD
+                 , ta.FUND_CURRENCY
+                 , ta.WORK_GB
+                 , MAX(CASE WHEN ta.GWAMOK = '90106' THEN NVL(ta.JUNJ, 0) + NVL(ta.DR_AEK, 0) END) AS gijun_ga
+                 , MAX(CASE WHEN ta.GWAMOK = '90107' THEN NVL(ta.JUNJ, 0) + NVL(ta.DR_AEK, 0) END) AS ggijun_ga
+              FROM aams.SKM0AG ta
+             WHERE ta.CORP_GR = #{corpGr}
+               AND ta.YMD = TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')
+               AND ta.GWAMOK IN ('90106', '90107')
+             GROUP BY ta.FUND_CD
+                    , ta.FUND_CURRENCY
+                    , ta.WORK_GB
+        )
+        SELECT t1.FUND_CD
+             , NVL(t1.MC_CODE, t1.FUND_CD) AS mc_code
+             , t1.FUND_NM
+             , NVL(ag.WORK_GB, 'A') AS work_gb
+             , TO_CHAR(t1.FST_SEOLJ_YMD, 'YYYY-MM-DD') AS fst_seolj_ymd
+             , ag.gijun_ga
+             , ag.ggijun_ga
+             , t1.TYPE_GB
+             , t1.FUND_SIGA_GB
+             , NVL(ag.FUND_CURRENCY, t1.FUND_CURRENCY) AS fund_currency
+             , aams.f_fund_color(#{corpGr}, t1.FUND_CD, TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')) AS fund_color
+             , t1.BOSU_GB
+             , '0' AS chk
+          FROM aams.SZM0FD t1
+          LEFT OUTER JOIN with_ag ag
+            ON ag.FUND_CD = t1.FUND_CD
+           AND ag.FUND_CURRENCY = t1.FUND_CURRENCY
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.FST_SEOLJ_YMD &lt;= TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')
+           AND NVL(t1.HAEJI_YMD, TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')) &gt;= TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')
+         ORDER BY aams.f_fund_sort(t1.CORP_GR, t1.FUND_CD)
+                , NVL(ag.WORK_GB, 'A')
+                , t1.FUND_CURRENCY DESC
+    </select>
+
+</mapper>

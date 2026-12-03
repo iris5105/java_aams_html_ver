@@ -247,7 +247,7 @@ function toggleTopCategoryGroup(pgmNo) {
     const isCollapsed = groupEl.classList.contains('collapsed');
     if (isCollapsed) {
         groupEl.classList.remove('collapsed');
-        loadTopCategorySubTree(pgmNo);
+        loadTopCategorySubTree(pgmNo, { skipScroll: true });
     } else {
         groupEl.classList.add('collapsed');
     }
@@ -264,14 +264,15 @@ function expandTopCategoryFolder(pgmNo) {
     loadTopCategorySubTree(pgmNo);
 }
 
-function loadTopCategorySubTree(pgmNo) {
+function loadTopCategorySubTree(pgmNo, options) {
     const childContainer = document.getElementById(`top-menu-children-${pgmNo}`);
     if (!childContainer) return;
+    const highlightOpts = (options && options.skipScroll) ? { skipScroll: true } : undefined;
 
     if (g_sideMenuDataCache[pgmNo]) {
         childContainer.innerHTML = renderSubTreeHtml(g_sideMenuDataCache[pgmNo]);
         if (window.tabManager && window.tabManager.activeTabKey) {
-            window.tabManager.highlightSidebarMenu(window.tabManager.activeTabKey);
+            window.tabManager.highlightSidebarMenu(window.tabManager.activeTabKey, highlightOpts);
         }
         return;
     }
@@ -289,7 +290,7 @@ function loadTopCategorySubTree(pgmNo) {
                 g_sideMenuDataCache[pgmNo] = data;
                 childContainer.innerHTML = renderSubTreeHtml(data);
                 if (window.tabManager && window.tabManager.activeTabKey) {
-                    window.tabManager.highlightSidebarMenu(window.tabManager.activeTabKey);
+                    window.tabManager.highlightSidebarMenu(window.tabManager.activeTabKey, highlightOpts);
                 }
             })
             .catch(() => {
@@ -297,7 +298,7 @@ function loadTopCategorySubTree(pgmNo) {
             });
     } else {
         if (window.tabManager && window.tabManager.activeTabKey) {
-            window.tabManager.highlightSidebarMenu(window.tabManager.activeTabKey);
+            window.tabManager.highlightSidebarMenu(window.tabManager.activeTabKey, highlightOpts);
         }
     }
 }

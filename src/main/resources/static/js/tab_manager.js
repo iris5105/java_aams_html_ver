@@ -606,7 +606,8 @@ class TabManager {
         return "/views/w_ja010b";
     }
 
-    highlightSidebarMenu(tabKey) {
+    highlightSidebarMenu(tabKey, options) {
+        const skipScroll = !!(options && options.skipScroll);
         if (!tabKey) {
             document.querySelectorAll(".tree-menu-item").forEach(el => el.classList.remove("active"));
             return;
@@ -646,10 +647,12 @@ class TabManager {
                     parent = parent.parentElement ? parent.parentElement.closest(".menu-group") : null;
                 }
                 // 사이드바 내부 컨테이너만 스크롤하여 최상위 window 스크롤(헤더 밀림) 방지
-                const menuScroll = el.closest(".sidebar-menu") || el.closest(".left-sidebar");
-                if (menuScroll) {
-                    const topPos = el.offsetTop - menuScroll.offsetTop;
-                    menuScroll.scrollTo({ top: Math.max(0, topPos - 40), behavior: 'smooth' });
+                if (!skipScroll) {
+                    const menuScroll = el.closest(".sidebar-menu") || el.closest(".left-sidebar");
+                    if (menuScroll) {
+                        const topPos = el.offsetTop - menuScroll.offsetTop;
+                        menuScroll.scrollTo({ top: Math.max(0, topPos - 40), behavior: 'smooth' });
+                    }
                 }
             } else {
                 el.classList.remove("active");

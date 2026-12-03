@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.kfp.aams.domain.usportfoliomodel.mapper.Ja051cMapper">
+
+    <!-- 1. 좌측 전송대상 회사 목록 조회 (d_ja051c1.srd) -->
+    <select id="selectMasterList" resultType="com.kfp.aams.domain.usportfoliomodel.dto.Ja051cMasterDto">
+        SELECT '1' AS chk
+             , t1.CORP_GR
+             , t1.COMPANY_NAME
+             , TO_CHAR(t1.H2O, 'YYYY-MM-DD HH24:MI:SS') AS h2o
+             , CASE WHEN TRUNC(t1.H2O, 'DD') &lt; TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD') THEN 999108
+                    ELSE 2960685
+               END AS corp_color
+             , CASE WHEN TRUNC(t1.H2O, 'DD') &lt; TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD') THEN '재생성'
+                    ELSE '전송확인'
+               END AS corp_data
+          FROM SZX0AA t1
+         WHERE t1.CORP_GR IN (
+               SELECT ta.CORP_GR
+                 FROM SZM0IA ta
+                WHERE ta.ORDER_SEND = 'Y'
+         )
+           AND NVL(t1.EYMD, TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')) &gt;= TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')
+         ORDER BY t1.CORP_GR ASC
+    </select>
+
+    <!-- 2. 우측 전송대상 테이블 목록 조회 (d_ja051c2.srd) -->
+    <select id="selectDetailList" resultType="com.kfp.aams.domain.usportfoliomodel.dto.Ja051cDetailDto">
+        SELECT '1' AS chk
+             , t1.TABLE_NM
+             , t1.TABLE_SEQ
+             , t1.SELECT_SQL
+             , t1.HEADER_NM
+             , t1.CMNT
+             , t1.SELECT_TABLE
+             , t1.FILE_COPY
+             , '' AS copy_file_name
+             , tp.DATA_GB
+             , tp.DATA_DIRECTION
+             , tp.DATA_NAME
+             , TO_DECRYPTS(tp.ENC_FTP_IP) AS ftp_ip
+             , tp.FTP_PORT
+             , tp.FTP_PASSIVE
+             , TO_DECRYPTS(tp.ENC_FTP_USER) AS ftp_user
+             , TO_DECRYPTS(tp.ENC_FTP_PW) AS ftp_pw
+             , tp.FTP_PATH
+             , TO_DECRYPTS(tp.ENC_HOST_IP) AS host_ip
+             , TO_DECRYPTS(tp.ENC_HOST_USER) AS host_user
+             , TO_DECRYPTS(tp.ENC_HOST_PW) AS host_pw
+             , tp.HOST_PATH
+             , tp.BIGO
+             , tp.SHELL_CMD
+          FROM TABLE_CONV t1
+             , FTP_INFO tp
+         WHERE t1.SEND_GROUP LIKE #{sendGroup}
+           AND tp.DATA_NAME LIKE '%FII%'
+           AND tp.DATA_GB = 'J'
+           AND tp.DATA_DIRECTION = 'S'
+           AND tp.USED = '1'
+         ORDER BY t1.TABLE_NM ASC
+                , t1.TABLE_SEQ ASC
+    </select>
+
+    <!-- 3. SFTP 전송 로그 팝업 조회 (d_ftp_qlog.srd) -->
+    <select id="selectFtpLogList" resultType="com.kfp.aams.domain.usportfoliomodel.dto.Ja051cFtpLogDto">
+        SELECT t1.QKEY
+             , t1.CORP_GR
+             , TO_CHAR(t1.YMD, 'YYYY-MM-DD') AS ymd
+             , t1.SEND_GB
+             , t1.SEND_IP
+             , t1.SEND_USER
+             , t1.TITLE
+             , t1.FNAME
+             , t1.OBJ_ID
+             , t1.OBJ_NM
+             , t1.SEND_PC
+             , sq.SFTP_IP
+             , sq.SFTP_USER
+             , sq.LOCAL_DIR
+             , sq.REMOTE_DIR
+             , sq.STATUS
+             , sq.RESULT
+             , ROUND(sq.FSIZE / 1024, 1) AS fsize_kb
+          FROM FTP_QLOG t1
+          LEFT OUTER JOIN SFTP_Q sq
+            ON sq.SFTP_KEY = t1.QKEY
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.YMD BETWEEN TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')
+                          AND f_open_ymd(TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD'), '+1') - 1
+           AND t1.SEND_GB = 'SFTP'
+           AND t1.OBJ_ID LIKE #{objId}
+         ORDER BY t1.YMD ASC
+                , t1.QKEY DESC
+    </select>
+
+    <!-- 4. 발송 대상 일자 범위 조회 (ymd ~ f_open_ymd(ymd, '+1') - 1) -->
+    <select id="selectTargetDates" resultType="java.lang.String">
+        SELECT TO_CHAR(base_dt + LEVEL - 1, 'YYYY-MM-DD')
+          FROM (
+              SELECT TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD') AS base_dt
+                   , f_open_ymd(TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD'), '+1') - 1 AS end_dt
+                FROM DUAL
+          )
+        CONNECT BY base_dt + LEVEL - 1 &lt;= end_dt
+    </select>
+
+    <!-- 5. FTP_QLOG 등록 -->
+    <insert id="insertFtpQlog" parameterType="java.util.Map">
+        INSERT INTO FTP_QLOG (
+            QKEY, CORP_GR, YMD, SEND_GB, SEND_IP, SEND_USER, TITLE, FNAME, OBJ_ID, OBJ_NM, SEND_PC
+        ) VALUES (
+            #{qkey, jdbcType=VARCHAR},
+            #{corpGr, jdbcType=VARCHAR},
+            TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD'),
+            'SFTP',
+            #{sendIp, jdbcType=VARCHAR},
+            #{sendUser, jdbcType=VARCHAR},
+            #{title, jdbcType=VARCHAR},
+            #{fname, jdbcType=VARCHAR},
+            'table_conv_aams',
+            '(H2O) 자료 교환용 자료 생성',
+            #{sendPc, jdbcType=VARCHAR}
+        )
+    </insert>
+
+    <!-- 6. SFTP_Q 등록 -->
+    <insert id="insertSftpQ" parameterType="java.util.Map">
+        INSERT INTO SFTP_Q (
+            SFTP_KEY, YMD, SEND_GB, SFTP_IP, SFTP_PORT, SFTP_USER, SFTP_PW,
+            REMOTE_DIR, FNAME, LOCAL_DIR, STATUS
+        ) VALUES (
+            #{sftpKey, jdbcType=VARCHAR},
+            TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD'),
+            's',
+            #{sftpIp, jdbcType=VARCHAR},
+            #{sftpPort, jdbcType=VARCHAR},
+            #{sftpUser, jdbcType=VARCHAR},
+            #{sftpPw, jdbcType=VARCHAR},
+            #{remoteDir, jdbcType=VARCHAR},
+            #{fname, jdbcType=VARCHAR},
+            #{localDir, jdbcType=VARCHAR},
+            '0'
+        )
+    </insert>
+
+    <!-- 7. SZX0AA.H2O 최종생성일시 갱신 -->
+    <update id="updateSzx0aaH2o">
+        UPDATE SZX0AA
+           SET H2O = SYSDATE
+         WHERE CORP_GR = #{corpGr}
+    </update>
+
+</mapper>

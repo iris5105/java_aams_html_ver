@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.kfp.aams.domain.ledgerinquiry.mapper.Ja015dMapper">
+
+    <!-- 1. 펀드 목록 조회 (d_ja015d1.srd) -->
+    <select id="selectFundList" resultType="com.kfp.aams.domain.ledgerinquiry.dto.Ja015dDto">
+        SELECT t1.FUND_CD
+             , t1.FUND_NM
+             , NVL(t2.USER_NM, '(미등록)') AS unyong_nm
+             , f_fund_color(#{corpGr}, t1.FUND_CD) AS fund_color
+          FROM SZM0IA t1
+          JOIN FW_USER_MST t2
+            ON t2.SYS_ID = 'SY'
+           AND t2.CORP_GR = t1.CORP_GR
+           AND t2.USER_ID = t1.UNYONG_SABUN
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.MG_CD LIKE #{mgCd}
+           AND NVL(t1.HAEJI_YMD, TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD') + 1) &gt; TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')
+         ORDER BY unyong_nm ASC
+                , t1.FUND_CD ASC
+    </select>
+
+    <!-- 2. TEXT생성(전송) 대상 조회 (w_ja015d.srw cb_text) -->
+    <select id="selectUzm0uiExportList" resultType="java.util.LinkedHashMap">
+        SELECT TO_CHAR(t1.YMD, 'yyyy.mm.dd') AS ymd
+             , t1.FUND_CD AS fund_cd
+             , ia.FUND_NM AS fund_nm
+             , t1.JM_CD AS jm_cd
+             , t1.JM_NM AS jm_nm
+             , CASE WHEN t1.JM_GR = '2' AND SUBSTR(t1.JM_CD, 8, 2) = '90' THEN 0
+                    ELSE t1.AEKM
+               END AS aekm
+             , t1.SIGA_AEK AS siga_aek
+             , t1.SISE AS sise
+          FROM UZM0UI t1
+          JOIN SZM0IA ia
+            ON ia.CORP_GR = t1.CORP_GR
+           AND ia.FUND_CD = t1.FUND_CD
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.YMD = #{ymdDot}
+         ORDER BY t1.FUND_CD ASC
+                , t1.JM_GR ASC
+                , t1.JM_CD ASC
+    </select>
+
+</mapper>
