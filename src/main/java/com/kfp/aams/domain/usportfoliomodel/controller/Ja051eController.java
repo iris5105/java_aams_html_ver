@@ -7,6 +7,7 @@ import com.kfp.aams.menu.service.MenuService;
 import com.kfp.aams.security.UserPrincipal;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
@@ -24,6 +25,7 @@ import java.util.Map;
 /**
  * 자료교환용 테이블별 자료조회 및 생성 (w_ja051e) Controller
  */
+@Slf4j
 @Controller
 @RequiredArgsConstructor
 public class Ja051eController {
@@ -87,6 +89,7 @@ public class Ja051eController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         } catch (Exception e) {
+            log.error("[W_JA051E] detail 조회 오류 (corpGr={}, ymd={}): {}", request.getCorpGr(), request.getYmd(), e.getMessage(), e);
             return ResponseEntity.internalServerError().body(Map.of("error", "상세 조회 중 오류가 발생했습니다: " + e.getMessage()));
         }
     }
@@ -105,6 +108,7 @@ public class Ja051eController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "error", e.getMessage()));
         } catch (Exception e) {
+            log.error("[W_JA051E] generate 오류 (corpGr={}, ymd={}): {}", request.getCorpGr(), request.getYmd(), e.getMessage(), e);
             return ResponseEntity.internalServerError().body(Map.of("success", false, "error", "자료생성 중 오류가 발생했습니다: " + e.getMessage()));
         }
     }

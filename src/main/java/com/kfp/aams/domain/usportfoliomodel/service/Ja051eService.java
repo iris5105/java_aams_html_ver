@@ -129,6 +129,7 @@ public class Ja051eService {
         String safeCorpGr = (corpGr != null ? corpGr.replace("'", "") : "");
 
         return sql
+                .replace("':corp_gr'", "'" + safeCorpGr + "'")
                 .replace(":corp_gr", "'" + safeCorpGr + "'")
                 .replace("2000.01.01", dotYmd)
                 .replace("2000.12.31", dotYmd);
