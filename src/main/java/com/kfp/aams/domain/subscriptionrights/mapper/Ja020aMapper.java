@@ -31,9 +31,6 @@ public interface Ja020aMapper {
     // SJG1JC 삭제
     int deleteSjg1jc(@Param("jcJoin") String jcJoin);
 
-    // SJG1FC 신청/청약 데이터 존재 여부 확인
-    int countSjg1fc(@Param("jcJoin") String jcJoin);
-
     // 탭2: 청약종목 목록 조회 (d_ja020a_t4a)
     List<Ja020aT4aDto> selectT4aList(@Param("corpGr") String corpGr);
 

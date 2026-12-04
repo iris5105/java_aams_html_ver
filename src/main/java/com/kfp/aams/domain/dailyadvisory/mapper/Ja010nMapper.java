@@ -7,6 +7,4 @@ import java.util.List;
 
 @Mapper
 public interface Ja010nMapper {
-
-    List<Ja010nDto> selectJa010nList();
 }

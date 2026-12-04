@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.kfp.aams.domain.usportfoliomodel.mapper.Ja050bMapper">
+
+    <!-- 1. 수기분개 목록 조회 (d_ja050b1.srd) -->
+    <select id="selectList" resultType="com.kfp.aams.domain.usportfoliomodel.dto.Ja050bDto">
+        SELECT t1.CORP_GR
+             , TO_CHAR(t1.TR_YMD, 'YYYY-MM-DD') AS tr_ymd
+             , t1.WORK_GB
+             , t1.FUND_CD
+             , t1.UPMU_GB
+             , t1.TR_CD
+             , t1.JM_CD
+             , t1.JM_CD AS orig_jm_cd
+             , t1.SEQ_NO
+             , t1.CHASU
+             , t1.CHASU AS orig_chasu
+             , t1.ROW_NO
+             , t1.ROW_NO AS orig_row_no
+             , t1.CHADAE_GB
+             , t1.GWAMOK
+             , gm.GWAMOK_FNM AS xx_gwamok
+             , t1.AEK
+             , t1.JEOKYO_CD
+             , gy.JEOKYO_NM AS xx_jeokyo_cd
+             , t1.PROC_STEP
+             , t1.FUND_CURRENCY
+             , t1.BIGO
+             , CASE WHEN t1.CHADAE_GB = 'D' THEN t1.AEK ELSE 0 END AS d_aek
+             , CASE WHEN t1.CHADAE_GB = 'C' THEN t1.AEK ELSE 0 END AS c_aek
+             , f_jm_nm(t1.CORP_GR, t1.JM_CD) AS xx_jm_cd
+             , 1 AS p_visible
+          FROM SKT0BU t1
+          LEFT OUTER JOIN SZX0GM gm
+            ON gm.GWAMOK = t1.GWAMOK
+          LEFT OUTER JOIN SZX0GY gy
+            ON gy.JEOKYO_CD = t1.JEOKYO_CD
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.TR_YMD = TO_DATE(REGEXP_REPLACE(#{trYmd}, '[^0-9]', ''), 'YYYYMMDD')
+           AND t1.TR_CD = #{trCd}
+           AND t1.WORK_GB = #{workGb}
+           AND t1.FUND_CD = #{fundCd}
+           AND t1.UPMU_GB = #{upmuGb}
+           AND t1.SEQ_NO = #{seqNo}
+         ORDER BY t1.CHASU ASC
+                , t1.ROW_NO ASC
+    </select>
+
+    <!-- 2. 순번 자동채번 (w_ja050b.srw dw_c::ue_valid) -->
+    <select id="selectMaxSeqNo" resultType="java.lang.Long">
+        SELECT NVL(MAX(t1.SEQ_NO), 0)
+          FROM SKT0BU t1
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.TR_YMD = TO_DATE(REGEXP_REPLACE(#{trYmd}, '[^0-9]', ''), 'YYYYMMDD')
+           AND t1.TR_CD = #{trCd}
+           AND t1.FUND_CD = #{fundCd}
+           AND t1.WORK_GB = #{workGb}
+           AND t1.UPMU_GB = #{upmuGb}
+    </select>
+
+    <!-- 3. 캘린더 하이라이트 영업일자 목록 (dw_c::ue_getdate: proc_step = 9) -->
+    <select id="selectHighlightDates" resultType="java.lang.String">
+        SELECT DISTINCT TO_CHAR(t1.TR_YMD, 'YYYY-MM-DD')
+          FROM SKT0BU t1
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.PROC_STEP = 9
+         ORDER BY 1 DESC
+    </select>
+
+    <!-- 4. 펀드 통화 조회 -->
+    <select id="selectFundCurrency" resultType="java.lang.String">
+        SELECT t1.FUND_CURRENCY
+          FROM SZM0IA t1
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.FUND_CD = #{fundCd}
+           AND ROWNUM = 1
+    </select>
+
+    <!-- 5. SKT0BU 등록 -->
+    <insert id="insertRow" parameterType="com.kfp.aams.domain.usportfoliomodel.dto.Ja050bDto">
+        INSERT INTO SKT0BU (
+            CORP_GR
+          , TR_YMD
+          , WORK_GB
+          , FUND_CD
+          , UPMU_GB
+          , TR_CD
+          , JM_CD
+          , SEQ_NO
+          , CHASU
+          , ROW_NO
+          , CHADAE_GB
+          , GWAMOK
+          , AEK
+          , JEOKYO_CD
+          , PROC_STEP
+          , FUND_CURRENCY
+          , BIGO
+        ) VALUES (
+            #{corpGr}
+          , TO_DATE(REGEXP_REPLACE(#{trYmd}, '[^0-9]', ''), 'YYYYMMDD')
+          , #{workGb}
+          , #{fundCd}
+          , #{upmuGb}
+          , #{trCd}
+          , NVL(#{jmCd, jdbcType=VARCHAR}, ' ')
+          , #{seqNo}
+          , NVL(#{chasu, jdbcType=NUMERIC}, 0)
+          , #{rowNo}
+          , #{chadaeGb}
+          , #{gwamok}
+          , NVL(#{aek, jdbcType=NUMERIC}, 0)
+          , #{jeokyoCd, jdbcType=VARCHAR}
+          , NVL(#{procStep, jdbcType=NUMERIC}, 9)
+          , NVL(#{fundCurrency, jdbcType=VARCHAR}, 'KRW')
+          , #{bigo, jdbcType=VARCHAR}
+        )
+    </insert>
+
+    <!-- 6. SKT0BU 수정 -->
+    <update id="updateRow" parameterType="com.kfp.aams.domain.usportfoliomodel.dto.Ja050bDto">
+        UPDATE SKT0BU
+           SET JM_CD         = NVL(#{jmCd, jdbcType=VARCHAR}, ' ')
+             , CHASU         = NVL(#{chasu, jdbcType=NUMERIC}, 0)
+             , ROW_NO        = #{rowNo}
+             , CHADAE_GB     = #{chadaeGb}
+             , GWAMOK        = #{gwamok}
+             , AEK           = NVL(#{aek, jdbcType=NUMERIC}, 0)
+             , JEOKYO_CD     = #{jeokyoCd, jdbcType=VARCHAR}
+             , PROC_STEP     = NVL(#{procStep, jdbcType=NUMERIC}, 9)
+             , FUND_CURRENCY = NVL(#{fundCurrency, jdbcType=VARCHAR}, 'KRW')
+             , BIGO          = #{bigo, jdbcType=VARCHAR}
+         WHERE CORP_GR = #{corpGr}
+           AND TR_YMD = TO_DATE(REGEXP_REPLACE(#{trYmd}, '[^0-9]', ''), 'YYYYMMDD')
+           AND WORK_GB = #{workGb}
+           AND FUND_CD = #{fundCd}
+           AND UPMU_GB = #{upmuGb}
+           AND TR_CD = #{trCd}
+           AND SEQ_NO = #{seqNo}
+           AND JM_CD = NVL(#{origJmCd, jdbcType=VARCHAR}, NVL(#{jmCd, jdbcType=VARCHAR}, ' '))
+           AND CHASU = NVL(#{origChasu, jdbcType=NUMERIC}, NVL(#{chasu, jdbcType=NUMERIC}, 0))
+           AND ROW_NO = NVL(#{origRowNo, jdbcType=NUMERIC}, #{rowNo})
+    </update>
+
+    <!-- 7. SKT0BU 삭제 -->
+    <delete id="deleteRow" parameterType="com.kfp.aams.domain.usportfoliomodel.dto.Ja050bDto">
+        DELETE FROM SKT0BU
+         WHERE CORP_GR = #{corpGr}
+           AND TR_YMD = TO_DATE(REGEXP_REPLACE(#{trYmd}, '[^0-9]', ''), 'YYYYMMDD')
+           AND WORK_GB = #{workGb}
+           AND FUND_CD = #{fundCd}
+           AND UPMU_GB = #{upmuGb}
+           AND TR_CD = #{trCd}
+           AND SEQ_NO = #{seqNo}
+           AND JM_CD = NVL(#{origJmCd, jdbcType=VARCHAR}, NVL(#{jmCd, jdbcType=VARCHAR}, ' '))
+           AND CHASU = NVL(#{origChasu, jdbcType=NUMERIC}, NVL(#{chasu, jdbcType=NUMERIC}, 0))
+           AND ROW_NO = NVL(#{origRowNo, jdbcType=NUMERIC}, #{rowNo})
+    </delete>
+
+</mapper>

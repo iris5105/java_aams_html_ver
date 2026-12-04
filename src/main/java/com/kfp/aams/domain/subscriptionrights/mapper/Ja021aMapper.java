@@ -29,11 +29,6 @@ public interface Ja021aMapper {
                                            @Param("workDate") String workDate);
 
     /**
-     * 발행기관 액면가 조회
-     */
-    BigDecimal selectBalhAekm(@Param("balhCo") String balhCo);
-
-    /**
      * 우선주 존재 여부 확인 (3 or 1)
      */
     String selectWoosStockMethod(@Param("balhCo") String balhCo);
@@ -48,9 +43,4 @@ public interface Ja021aMapper {
     int updateDetail(Ja021aDetailDto dto);
     int deleteDetail(Ja021aDetailDto dto);
     int deleteDetailsByMaster(Ja021aMasterDto dto);
-
-    /**
-     * 운용사명 조회 (SZX0AA.COMPANY_NAME)
-     */
-    String selectCompanyName(@Param("corpGr") String corpGr);
 }

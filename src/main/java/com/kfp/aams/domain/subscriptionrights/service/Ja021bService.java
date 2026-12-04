@@ -1,6 +1,9 @@
 package com.kfp.aams.domain.subscriptionrights.service;
 
 import com.kfp.aams.common.service.WorkDateService;
+import com.kfp.aams.domain.dailyadvisory.entity.Sjx0jb;
+import com.kfp.aams.domain.dailyadvisory.repository.Sjm0jjRepository;
+import com.kfp.aams.domain.dailyadvisory.repository.Sjx0jbRepository;
 import com.kfp.aams.domain.subscriptionrights.dto.Ja021bCorpDto;
 import com.kfp.aams.domain.subscriptionrights.dto.Ja021bFundDetailDto;
 import com.kfp.aams.domain.subscriptionrights.dto.Ja021bItemDto;
@@ -22,6 +25,8 @@ public class Ja021bService {
 
     private final Ja021bMapper ja021bMapper;
     private final WorkDateService workDateService;
+    private final Sjm0jjRepository sjm0jjRepository;
+    private final Sjx0jbRepository sjx0jbRepository;
 
     public String getWorkDate(String corpGr) {
         return workDateService.getWorkDateOrDefault(corpGr);
@@ -48,7 +53,14 @@ public class Ja021bService {
         List<Ja021bItemDto> list = ja021bMapper.selectItemList(corpGr, ymd, trCd, balhCo);
         if ((list == null || list.isEmpty()) && balhCo != null && !balhCo.isBlank()) {
             // 팝업 등의 경우 데이터가 없으면 종목마스터에서 초기 목록 조회
-            return ja021bMapper.selectInitialBalhItems(corpGr, balhCo);
+            return sjm0jjRepository.findByBalhCoAndDancGbInOrderByJmCdDesc(balhCo, List.of("A", "C", "D")).stream()
+                    .map(jm -> Ja021bItemDto.builder()
+                            .jjCd(jm.getJmCd())
+                            .jmCd(jm.getJmCd())
+                            .xxJjCd(jm.getJjNm())
+                            .jmNm(jm.getJjNm())
+                            .build())
+                    .toList();
         }
         return list;
     }
@@ -99,7 +111,10 @@ public class Ja021bService {
      * 발행사 액면가 조회
      */
     public BigDecimal getBalhAekm(String balhCo) {
-        return ja021bMapper.selectBalhAekm(balhCo);
+        if (balhCo == null || balhCo.isBlank()) return null;
+        return sjx0jbRepository.findById(balhCo)
+                .map(Sjx0jb::getAekm)
+                .orElse(null);
     }
 
     /**

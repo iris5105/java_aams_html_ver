@@ -2,7 +2,11 @@ package com.kfp.aams.domain.usportfoliomodel.service;
 
 import com.kfp.aams.domain.usportfoliomodel.dto.Ja032gDetailDto;
 import com.kfp.aams.domain.usportfoliomodel.dto.Ja032gMasterDto;
+import com.kfp.aams.domain.usportfoliomodel.entity.Szx0gr;
+import com.kfp.aams.domain.usportfoliomodel.entity.Szx0wa;
 import com.kfp.aams.domain.usportfoliomodel.mapper.Ja032gMapper;
+import com.kfp.aams.domain.usportfoliomodel.repository.Szx0grRepository;
+import com.kfp.aams.domain.usportfoliomodel.repository.Szx0waRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -16,6 +20,8 @@ import java.util.*;
 public class Ja032gService {
 
     private final Ja032gMapper ja032gMapper;
+    private final Szx0grRepository szx0grRepository;
+    private final Szx0waRepository szx0waRepository;
 
     /**
      * 해외 파생종목 목록 조회 (d_ja032g1)
@@ -130,17 +136,25 @@ public class Ja032gService {
     public Map<String, String> getCodeInfo(String stockGb, String balhNation, String currency) {
         Map<String, String> res = new HashMap<>();
         if (stockGb != null && !stockGb.isBlank()) {
-            String nation = ja032gMapper.selectNationByStockGb(stockGb);
+            String nation = szx0grRepository.findFirstByGrCdAndSebuCd("Q0", stockGb)
+                    .map(Szx0gr::getSebuCdEfnm)
+                    .orElse(null);
             res.put("balhNation", nation != null ? nation : "");
             if (nation != null && !nation.isBlank()) {
-                String curr = ja032gMapper.selectCurrencyByNation(nation);
+                String curr = szx0waRepository.findFirstByNationCd(nation)
+                        .map(Szx0wa::getCurrency)
+                        .orElse(null);
                 res.put("currency", curr != null ? curr : "");
             }
         } else if (balhNation != null && !balhNation.isBlank()) {
-            String curr = ja032gMapper.selectCurrencyByNation(balhNation);
+            String curr = szx0waRepository.findFirstByNationCd(balhNation)
+                    .map(Szx0wa::getCurrency)
+                    .orElse(null);
             res.put("currency", curr != null ? curr : "");
         } else if (currency != null && !currency.isBlank()) {
-            String nation = ja032gMapper.selectNationByCurrency(currency);
+            String nation = szx0waRepository.findFirstByCurrency(currency)
+                    .map(Szx0wa::getNationCd)
+                    .orElse(null);
             res.put("balhNation", nation != null ? nation : "");
         }
         return res;

@@ -1,7 +1,9 @@
 package com.kfp.aams.domain.usportfoliomodel.service;
 
 import com.kfp.aams.domain.usportfoliomodel.dto.*;
+import com.kfp.aams.domain.usportfoliomodel.entity.Szx0gr;
 import com.kfp.aams.domain.usportfoliomodel.mapper.Ja032ePutMapper;
+import com.kfp.aams.domain.usportfoliomodel.repository.Szx0grRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -19,6 +21,7 @@ import java.util.*;
 public class Ja032ePutService {
 
     private final Ja032ePutMapper ja032ePutMapper;
+    private final Szx0grRepository szx0grRepository;
 
     /**
      * 1. 펀드/포트 목록 조회 (d_ja032e1_put)
@@ -73,8 +76,9 @@ public class Ja032ePutService {
      */
     public String getTtTitle(String tt) {
         if (tt == null || tt.isBlank()) return "";
-        String title = ja032ePutMapper.selectTtTitle(tt.trim());
-        return title != null ? title : "";
+        return szx0grRepository.findFirstByGrCdAndSebuCd("TT", tt.trim())
+                .map(Szx0gr::getSebuCdEfnm)
+                .orElse("");
     }
 
     /**

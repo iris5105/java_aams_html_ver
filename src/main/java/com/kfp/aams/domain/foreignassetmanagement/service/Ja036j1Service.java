@@ -3,6 +3,7 @@ package com.kfp.aams.domain.foreignassetmanagement.service;
 import com.kfp.aams.domain.foreignassetmanagement.dto.Ja036j1Dto;
 import com.kfp.aams.domain.foreignassetmanagement.dto.Ja036j1ImportDto;
 import com.kfp.aams.domain.foreignassetmanagement.mapper.Ja036j1Mapper;
+import com.kfp.aams.domain.usportfoliomodel.repository.Sym0yaRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,6 +15,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class Ja036j1Service {
     private final Ja036j1Mapper ja036j1Mapper;
+    private final Sym0yaRepository sym0yaRepository;
 
     @Transactional(readOnly = true)
     public List<Ja036j1Dto> getList(String corpGr, String ymd) {
@@ -49,7 +51,7 @@ public class Ja036j1Service {
         for (Ja036j1ImportDto row : rows) {
             if (row == null || isBlank(row.getLinkedCode()) || row.getClosePrice() == null) continue;
             String jmCd = row.getLinkedCode().trim();
-            if (ja036j1Mapper.selectStockCode(corpGr, jmCd) == null) {
+            if (sym0yaRepository.findFirstByCorpGrAndJmCdAndJasanGb(corpGr, jmCd, "1").isEmpty()) {
                 unknownCodes.add(jmCd);
                 continue;
             }
@@ -72,7 +74,7 @@ public class Ja036j1Service {
     }
 
     private void validateStock(String corpGr, String yjCd) {
-        if (ja036j1Mapper.selectStockCode(corpGr, yjCd.trim()) == null) {
+        if (sym0yaRepository.findFirstByCorpGrAndJmCdAndJasanGb(corpGr, yjCd.trim(), "1").isEmpty()) {
             throw new IllegalArgumentException("종목코드를 확인하십시오: " + yjCd);
         }
     }

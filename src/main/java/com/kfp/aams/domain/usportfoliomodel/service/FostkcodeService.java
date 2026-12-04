@@ -2,6 +2,7 @@ package com.kfp.aams.domain.usportfoliomodel.service;
 
 import com.kfp.aams.domain.usportfoliomodel.dto.FostkcodeDto;
 import com.kfp.aams.domain.usportfoliomodel.mapper.FostkcodeMapper;
+import com.kfp.aams.domain.usportfoliomodel.repository.ApiFostkcodeRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -26,6 +27,7 @@ import java.util.List;
 public class FostkcodeService {
 
     private final FostkcodeMapper fostkcodeMapper;
+    private final ApiFostkcodeRepository apiFostkcodeRepository;
 
     /**
      * 해외파생 종목코드 목록 조회
@@ -96,7 +98,7 @@ public class FostkcodeService {
                 }
 
                 // 중복 체크 및 신규 적재
-                if (fostkcodeMapper.existsBySrscd(srscd) == 0) {
+                if (!apiFostkcodeRepository.existsBySrscd(srscd)) {
                     FostkcodeDto dto = FostkcodeDto.builder()
                             .srscd(srscd)
                             .autoordgnrlyn(safeSubstring(line, 33, 1))

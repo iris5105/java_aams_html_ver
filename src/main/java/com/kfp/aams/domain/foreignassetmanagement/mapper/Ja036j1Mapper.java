@@ -10,7 +10,6 @@ import java.util.List;
 public interface Ja036j1Mapper {
     List<Ja036j1Dto> selectList(@Param("corpGr") String corpGr, @Param("ymd") String ymd);
 
-    String selectStockCode(@Param("corpGr") String corpGr, @Param("jmCd") String jmCd);
 
     int mergeClose(Ja036j1Dto dto);
 

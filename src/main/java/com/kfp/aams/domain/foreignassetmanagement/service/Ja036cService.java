@@ -2,6 +2,8 @@ package com.kfp.aams.domain.foreignassetmanagement.service;
 
 import com.kfp.aams.domain.foreignassetmanagement.dto.Ja036cDto;
 import com.kfp.aams.domain.foreignassetmanagement.mapper.Ja036cMapper;
+import com.kfp.aams.domain.usportfoliomodel.entity.Sym0ya;
+import com.kfp.aams.domain.usportfoliomodel.repository.Sym0yaRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,6 +18,7 @@ import java.util.List;
 public class Ja036cService {
 
     private final Ja036cMapper mapper;
+    private final Sym0yaRepository sym0yaRepository;
 
     @Transactional(readOnly = true)
     public List<Ja036cDto> getList(String corpGr, String ymd) {
@@ -29,7 +32,9 @@ public class Ja036cService {
 
     @Transactional(readOnly = true)
     public String getDefaultGyuljeJmCd(String corpGr, String currency) {
-        return mapper.selectDefaultGyuljeJmCd(corpGr, currency);
+        return sym0yaRepository.findFirstByCorpGrAndCurrencyAndGyuljeJm(corpGr, currency, "Y")
+                .map(Sym0ya::getJmCd)
+                .orElse(null);
     }
 
     @Transactional

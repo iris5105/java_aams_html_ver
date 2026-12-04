@@ -1,6 +1,8 @@
 package com.kfp.aams.domain.subscriptionrights.service;
 
 import com.kfp.aams.common.service.WorkDateService;
+import com.kfp.aams.domain.dailyadvisory.entity.Sjx0jb;
+import com.kfp.aams.domain.dailyadvisory.repository.Sjx0jbRepository;
 import com.kfp.aams.domain.subscriptionrights.dto.Ja021cDetailDto;
 import com.kfp.aams.domain.subscriptionrights.dto.Ja021cMasterDto;
 import com.kfp.aams.domain.subscriptionrights.dto.Ja021cSaveDto;
@@ -20,6 +22,7 @@ public class Ja021cService {
 
     private final Ja021cMapper ja021cMapper;
     private final WorkDateService workDateService;
+    private final Sjx0jbRepository sjx0jbRepository;
 
     public String getWorkDate(String corpGr) {
         return workDateService.getWorkDateOrDefault(corpGr);
@@ -71,7 +74,10 @@ public class Ja021cService {
      * 액면가 조회
      */
     public BigDecimal getBalhAekm(String balhCo) {
-        return ja021cMapper.selectBalhAekm(balhCo);
+        if (balhCo == null || balhCo.isBlank()) return BigDecimal.ZERO;
+        return sjx0jbRepository.findById(balhCo)
+                .map(Sjx0jb::getAekm)
+                .orElse(BigDecimal.ZERO);
     }
 
     /**

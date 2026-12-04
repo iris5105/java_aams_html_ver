@@ -4,6 +4,7 @@ import com.kfp.aams.domain.dailyadvisory.dto.Ja010bDetailDto;
 import com.kfp.aams.domain.dailyadvisory.dto.Ja010bIoDto;
 import com.kfp.aams.domain.dailyadvisory.dto.Ja010bMasterDto;
 import com.kfp.aams.domain.dailyadvisory.mapper.Ja010bMapper;
+import com.kfp.aams.domain.dailyadvisory.repository.Szm0giRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +25,7 @@ public class Ja010bService {
     private final Ja010bMapper ja010bMapper;
     private final com.kfp.aams.domain.dailyadvisory.mapper.querydsl.Ja010bQueryDslRepository ja010bQueryDslRepository;
     private final com.kfp.aams.common.service.WorkDateService workDateService;
+    private final Szm0giRepository szm0giRepository;
 
     public List<Ja010bMasterDto> getMasterList(String corpGr) {
         if (corpGr == null || corpGr.isBlank()) {
@@ -36,7 +38,25 @@ public class Ja010bService {
         if (corpGr == null || corpGr.isBlank() || fundCd == null || fundCd.isBlank()) {
             return Collections.emptyList();
         }
-        return ja010bMapper.selectJa010bDetailList(corpGr.trim(), fundCd.trim());
+        return szm0giRepository.findByCorpGrAndFundCdOrderByBfGyulYmdDesc(corpGr.trim(), fundCd.trim()).stream()
+                .map(e -> Ja010bDetailDto.builder()
+                        .corpGr(e.getCorpGr())
+                        .fundCd(e.getFundCd())
+                        .gyulGi(e.getGyulGi())
+                        .bfGyulYmd(e.getBfGyulYmd())
+                        .afGyulYmd(e.getAfGyulYmd())
+                        .ilsu(e.getIlsu())
+                        .giSonikAek(e.getGiSonikAek())
+                        .wmSeoljAek(e.getWmSeoljAek())
+                        .wmDt(e.getWmDt())
+                        .haejiYmd(e.getHaejiYmd())
+                        .distCalc(e.getDistCalc())
+                        .inchulYmd(e.getInchulYmd())
+                        .inAek(e.getInAek())
+                        .afGijun(e.getAfGijun())
+                        .pVisible(1)
+                        .build())
+                .toList();
     }
 
     public List<Ja010bIoDto> getIoList(String corpGr, String fundCd) {

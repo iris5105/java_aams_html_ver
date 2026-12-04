@@ -3,6 +3,8 @@ package com.kfp.aams.domain.usportfoliomodel.service;
 import com.kfp.aams.domain.usportfoliomodel.dto.Ja032fDetailDto;
 import com.kfp.aams.domain.usportfoliomodel.dto.Ja032fMasterDto;
 import com.kfp.aams.domain.usportfoliomodel.mapper.Ja032fMapper;
+import com.kfp.aams.domain.usportfoliomodel.repository.ApiGlobalMastcodeRepository;
+import com.kfp.aams.domain.usportfoliomodel.repository.Sym0yaRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -23,6 +25,8 @@ import java.util.*;
 public class Ja032fService {
 
     private final Ja032fMapper ja032fMapper;
+    private final Sym0yaRepository sym0yaRepository;
+    private final ApiGlobalMastcodeRepository apiGlobalMastcodeRepository;
 
     /**
      * 해외주식 마스터 및 USPM 등록 종목 목록 조회 (d_ja032f1)
@@ -89,7 +93,7 @@ public class Ja032fService {
                     dto.setOpt5unit(dto.getOpt1unit());
                 }
 
-                int existCount = ja032fMapper.countSym0ya(corpGr, jmCd, "1");
+                long existCount = sym0yaRepository.countByCorpGrAndJmCdAndJasanGb(corpGr, jmCd, "1");
                 if (existCount > 0) {
                     ja032fMapper.updateSym0ya(dto);
                 } else {
@@ -172,8 +176,7 @@ public class Ja032fService {
                 if (rsym.isEmpty()) continue;
 
                 // 이미 등록된 rsym 인지 검사
-                int exist = ja032fMapper.selectGlobalMastcodeCount(rsym);
-                if (exist == 0) {
+                if (!apiGlobalMastcodeRepository.existsByRsym(rsym)) {
                     Map<String, Object> row = new HashMap<>();
                     row.put("ncod", tokens.length > 0 ? tokens[0].trim() : "");
                     row.put("exid", tokens.length > 1 ? tokens[1].trim() : "");

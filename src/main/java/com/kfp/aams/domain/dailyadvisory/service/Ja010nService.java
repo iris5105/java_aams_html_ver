@@ -3,6 +3,7 @@ package com.kfp.aams.domain.dailyadvisory.service;
 import com.kfp.aams.domain.dailyadvisory.dto.Ja010nDto;
 import com.kfp.aams.domain.dailyadvisory.dto.Ja010nSaveDto;
 import com.kfp.aams.domain.dailyadvisory.mapper.Ja010nMapper;
+import com.kfp.aams.domain.dailyadvisory.repository.Skt0bmRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -17,13 +18,21 @@ public class Ja010nService {
 
     private final Ja010nMapper ja010nMapper;
     private final com.kfp.aams.domain.dailyadvisory.mapper.querydsl.Ja010nQueryDslRepository ja010nQueryDslRepository;
+    private final Skt0bmRepository skt0bmRepository;
 
     /**
      * 주가지수 목록 조회
      */
     @Transactional(readOnly = true)
     public List<Ja010nDto> getJa010nList() {
-        return ja010nMapper.selectJa010nList();
+        return skt0bmRepository.findByCorpGrAndColIdOrderByYmdDesc("JISU", "kospi_jisu").stream()
+                .map(e -> Ja010nDto.builder()
+                        .corpGr(e.getCorpGr())
+                        .ymd(e.getYmd())
+                        .colId(e.getColId())
+                        .colVal(e.getColVal())
+                        .build())
+                .toList();
     }
 
     /**

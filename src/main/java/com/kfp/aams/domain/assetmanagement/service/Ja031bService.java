@@ -2,7 +2,9 @@ package com.kfp.aams.domain.assetmanagement.service;
 
 import com.kfp.aams.domain.assetmanagement.dto.Ja031bDto;
 import com.kfp.aams.domain.assetmanagement.dto.Ja031bSaveRequest;
+import com.kfp.aams.domain.assetmanagement.entity.Szx1grId;
 import com.kfp.aams.domain.assetmanagement.mapper.Ja031bMapper;
+import com.kfp.aams.domain.assetmanagement.repository.Szx1grRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -16,6 +18,7 @@ import java.util.*;
 public class Ja031bService {
 
     private final Ja031bMapper mapper;
+    private final Szx1grRepository szx1grRepository;
 
     @Transactional(readOnly = true)
     public List<Ja031bDto> list(String corpGr) {
@@ -95,13 +98,13 @@ public class Ja031bService {
                 boolean isUpdated = Boolean.TRUE.equals(row.getIsUpdated()) || "U".equalsIgnoreCase(row.getRowStatus());
 
                 if (isNew) {
-                    if (mapper.existsRow(corpGr, row.getGrCd(), row.getTrCoCd().trim()) > 0) {
+                    if (szx1grRepository.existsById(new Szx1grId(corpGr, row.getGrCd(), row.getTrCoCd().trim()))) {
                         updated += mapper.update(row);
                     } else {
                         inserted += mapper.insert(row);
                     }
                 } else if (isUpdated) {
-                    if (mapper.existsRow(corpGr, row.getGrCd(), row.getTrCoCd().trim()) > 0) {
+                    if (szx1grRepository.existsById(new Szx1grId(corpGr, row.getGrCd(), row.getTrCoCd().trim()))) {
                         updated += mapper.update(row);
                     } else {
                         inserted += mapper.insert(row);

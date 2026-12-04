@@ -1,7 +1,13 @@
 package com.kfp.aams.domain.foreignassetmanagement.service;
 
 import com.kfp.aams.domain.foreignassetmanagement.dto.Ja035b3Dto;
+import com.kfp.aams.domain.foreignassetmanagement.entity.Szx2mm;
 import com.kfp.aams.domain.foreignassetmanagement.mapper.Ja035b3Mapper;
+import com.kfp.aams.domain.foreignassetmanagement.repository.Szx2mmRepository;
+import com.kfp.aams.domain.usportfoliomodel.entity.Sym0ya;
+import com.kfp.aams.domain.usportfoliomodel.entity.Szx0gr;
+import com.kfp.aams.domain.usportfoliomodel.repository.Sym0yaRepository;
+import com.kfp.aams.domain.usportfoliomodel.repository.Szx0grRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +25,9 @@ import java.util.Map;
 public class Ja035b3Service {
 
     private final Ja035b3Mapper mapper;
+    private final Sym0yaRepository sym0yaRepository;
+    private final Szx2mmRepository szx2mmRepository;
+    private final Szx0grRepository szx0grRepository;
 
     @Transactional(readOnly = true)
     public List<Ja035b3Dto> getList(String corpGr, String ymd, String trCd) {
@@ -32,8 +41,9 @@ public class Ja035b3Service {
 
     @Transactional(readOnly = true)
     public BigDecimal getUnitAek(String corpGr, String jmCd) {
-        BigDecimal val = mapper.selectUnitAek(corpGr, jmCd);
-        return val != null ? val : BigDecimal.ONE;
+        return sym0yaRepository.findFirstByCorpGrAndJmCd(corpGr, jmCd)
+                .map(Sym0ya::getUnitAek)
+                .orElse(BigDecimal.ONE);
     }
 
     @Transactional(readOnly = true)
@@ -44,12 +54,16 @@ public class Ja035b3Service {
 
     @Transactional(readOnly = true)
     public String getTrusteeBankCd(String corpGr, String trustee) {
-        return mapper.selectTrusteeBankCd(corpGr, trustee);
+        return szx2mmRepository.findFirstByCorpGrAndTrCoCd(corpGr, trustee)
+                .map(Szx2mm::getBankCd)
+                .orElse(null);
     }
 
     @Transactional(readOnly = true)
     public String getSjGb(String trCd) {
-        return mapper.selectSjGb(trCd);
+        return szx0grRepository.findFirstByGrCdAndSebuCd("B4", trCd)
+                .map(Szx0gr::getSebuCdEfnm)
+                .orElse(null);
     }
 
     @Transactional

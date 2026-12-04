@@ -3,6 +3,7 @@ package com.kfp.aams.domain.dailyadvisory.service;
 import com.kfp.aams.domain.dailyadvisory.dto.Ja010oMasterDto;
 import com.kfp.aams.domain.dailyadvisory.dto.Ja010oSaveDto;
 import com.kfp.aams.domain.dailyadvisory.mapper.Ja010oMapper;
+import com.kfp.aams.domain.dailyadvisory.repository.Szm0iaRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -23,6 +24,7 @@ public class Ja010oService {
 
     private final Ja010oMapper ja010oMapper;
     private final com.kfp.aams.domain.dailyadvisory.mapper.querydsl.Ja010oQueryDslRepository ja010oQueryDslRepository;
+    private final Szm0iaRepository szm0iaRepository;
 
     /**
      * 주식 신용/대출 잔고 내역 조회 (d_ja010o1.srd)
@@ -41,7 +43,14 @@ public class Ja010oService {
         if (corpGr == null || corpGr.isBlank()) {
             return Collections.emptyList();
         }
-        return ja010oMapper.selectFundList(corpGr);
+        return szm0iaRepository.findByCorpGrOrderByFundCdAsc(corpGr).stream()
+                .map(e -> {
+                    Map<String, Object> row = new java.util.HashMap<>();
+                    row.put("fundCd", e.getFundCd());
+                    row.put("fundNm", e.getFundNm());
+                    return row;
+                })
+                .toList();
     }
 
     /**

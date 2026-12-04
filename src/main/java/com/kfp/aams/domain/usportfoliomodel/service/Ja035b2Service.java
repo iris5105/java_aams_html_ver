@@ -2,6 +2,7 @@ package com.kfp.aams.domain.usportfoliomodel.service;
 
 import com.kfp.aams.domain.usportfoliomodel.dto.Ja035b2Dto;
 import com.kfp.aams.domain.usportfoliomodel.mapper.Ja035b2Mapper;
+import com.kfp.aams.domain.usportfoliomodel.repository.Sym0yaRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -19,6 +20,7 @@ import java.util.Map;
 public class Ja035b2Service {
 
     private final Ja035b2Mapper mapper;
+    private final Sym0yaRepository sym0yaRepository;
 
     /**
      * 해외파생 매매내역 목록 조회
@@ -40,7 +42,17 @@ public class Ja035b2Service {
         if (corpGr == null || corpGr.trim().isEmpty() || jmCd == null || jmCd.trim().isEmpty()) {
             return new HashMap<>();
         }
-        return mapper.selectItemInfo(corpGr.trim(), jmCd.trim());
+        return sym0yaRepository.findFirstByCorpGrAndJmCd(corpGr.trim(), jmCd.trim())
+                .map(item -> {
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("yj_cd", item.getJmCd());
+                    map.put("xx_yj_cd", item.getJmNm());
+                    map.put("sym0ya_hangsa_ga", item.getHangsaGa());
+                    map.put("unit_aek", item.getUnitAek());
+                    map.put("currency", item.getCurrency());
+                    return map;
+                })
+                .orElse(null);
     }
 
     /**

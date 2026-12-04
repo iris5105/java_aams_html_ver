@@ -2,6 +2,11 @@ package com.kfp.aams.domain.foreignassetmanagement.service;
 
 import com.kfp.aams.domain.foreignassetmanagement.dto.Ja035Dto;
 import com.kfp.aams.domain.foreignassetmanagement.mapper.Ja035Mapper;
+import com.kfp.aams.domain.usportfoliomodel.entity.Szx0gr;
+import com.kfp.aams.domain.usportfoliomodel.entity.Szx0wa;
+import com.kfp.aams.domain.usportfoliomodel.repository.Sym0yaRepository;
+import com.kfp.aams.domain.usportfoliomodel.repository.Szx0grRepository;
+import com.kfp.aams.domain.usportfoliomodel.repository.Szx0waRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +24,9 @@ import java.util.Map;
 public class Ja035Service {
 
     private final Ja035Mapper mapper;
+    private final Sym0yaRepository sym0yaRepository;
+    private final Szx0waRepository szx0waRepository;
+    private final Szx0grRepository szx0grRepository;
 
     @Transactional(readOnly = true)
     public List<Ja035Dto> getList(String corpGr, String jasanGb) {
@@ -46,7 +54,7 @@ public class Ja035Service {
         int safeSize = Math.max(1, Math.min(1000, size));
         int offset = (safePage - 1) * safeSize;
 
-        long totalCount = mapper.selectTotalCount(resolvedCorp, gb, kw);
+        long totalCount = sym0yaRepository.countTotal(resolvedCorp, gb, kw);
         List<Ja035Dto> data = totalCount > 0
                 ? mapper.selectPageList(resolvedCorp, gb, kw, offset, safeSize)
                 : Collections.emptyList();
@@ -64,7 +72,9 @@ public class Ja035Service {
         if (nationCd == null || nationCd.isBlank()) {
             return "";
         }
-        String cur = mapper.selectCurrencyByNation(nationCd.trim().toUpperCase());
+        String cur = szx0waRepository.findFirstByNationCd(nationCd.trim().toUpperCase())
+                .map(Szx0wa::getCurrency)
+                .orElse(null);
         return cur != null ? cur.trim() : "";
     }
 
@@ -73,7 +83,9 @@ public class Ja035Service {
         if (currency == null || currency.isBlank()) {
             return "";
         }
-        String nation = mapper.selectNationByCurrency(currency.trim().toUpperCase());
+        String nation = szx0waRepository.findFirstByCurrency(currency.trim().toUpperCase())
+                .map(Szx0wa::getNationCd)
+                .orElse(null);
         return nation != null ? nation.trim() : "";
     }
 
@@ -85,7 +97,9 @@ public class Ja035Service {
             result.put("currency", "");
             return result;
         }
-        String nation = mapper.selectNationByStockGb(stockGb.trim().toUpperCase());
+        String nation = szx0grRepository.findFirstByGrCdAndSebuCd("Q0", stockGb.trim().toUpperCase())
+                .map(Szx0gr::getSebuCdEfnm)
+                .orElse(null);
         String resolvedNation = nation != null ? nation.trim() : "";
         String resolvedCurrency = "";
         if (!resolvedNation.isEmpty()) {

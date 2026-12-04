@@ -72,6 +72,9 @@ src/main/
 4. **백엔드 공통 서비스 재사용**
    - 초기 작업일자(영업일자): `LocalDate.now()` 임의 사용을 지양하고 `WorkDateService.getWorkDateOrDefault(corpGr)`로 `SZX0AA.HYUN_YMD`를 조회해 주입한다.
    - DDDW/코드검색/리포트: `DddwService`, `DynamicCodeSearchService`, `RdReportService`를 재사용하고 개별 컨트롤러에 중복 구현하지 않는다.
+5. **Thymeleaf `th:inline="javascript"` 내 정규식 리터럴(`/*`) 금지**
+   - `<script th:inline="javascript">` 블록 안에서는 정규식 리터럴 내 `/*` 문자(예: `/[\\/:*?"<>|]/g`)를 Thymeleaf `TextParser`가 닫히지 않은 주석(`/* ... */`)으로 오인해 `TextParseException`이 발생한다.
+   - 파일명 치환 등 `/`와 `*`가 함께 들어가는 정규식은 반드시 `new RegExp('[\\\\/:*?"<>|]', 'g')` 형태로 작성한다.
 
 ---
 

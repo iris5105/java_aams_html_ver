@@ -4,6 +4,7 @@ import com.kfp.aams.domain.dailyadvisory.dto.Ja010eDto;
 import com.kfp.aams.domain.dailyadvisory.dto.Ja010eImportFundDto;
 import com.kfp.aams.domain.dailyadvisory.dto.Ja010eImportSecurityDto;
 import com.kfp.aams.domain.dailyadvisory.mapper.Ja010eMapper;
+import com.kfp.aams.domain.dailyadvisory.repository.Sjm0jjRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.DataFormatter;
@@ -38,6 +39,7 @@ public class Ja010eService {
 
     private final Ja010eMapper ja010eMapper;
     private final com.kfp.aams.domain.dailyadvisory.mapper.querydsl.Ja010eQueryDslRepository ja010eQueryDslRepository;
+    private final Sjm0jjRepository sjm0jjRepository;
 
     /**
      * Retrieve Stock Trading Load List (d_ja010e1.srd)
@@ -143,9 +145,17 @@ public class Ja010eService {
                     continue;
                 }
 
-                Ja010eImportSecurityDto security = rawTrade.jjNm() != null && !rawTrade.jjNm().isBlank()
-                        ? ja010eMapper.selectImportSecurityByName(rawTrade.jjNm().trim())
-                        : ja010eMapper.selectImportSecurityByKoscomCd(normalizeKoscomCode(rawTrade.koscomCd()));
+                var securityOpt = (rawTrade.jjNm() != null && !rawTrade.jjNm().isBlank())
+                        ? sjm0jjRepository.findFirstByJjNmAndDancGbIn(rawTrade.jjNm().trim(), List.of("A", "C", "D", "X"))
+                        : sjm0jjRepository.findFirstByKoscomCdAndDancGbIn(normalizeKoscomCode(rawTrade.koscomCd()), List.of("A", "C", "D", "X"));
+                Ja010eImportSecurityDto security = securityOpt.map(s -> {
+                    Ja010eImportSecurityDto dtoItem = new Ja010eImportSecurityDto();
+                    dtoItem.setJmCd(s.getJmCd());
+                    dtoItem.setJjNm(s.getJjNm());
+                    dtoItem.setKoscomCd(s.getKoscomCd());
+                    dtoItem.setDancGb(s.getDancGb());
+                    return dtoItem;
+                }).orElse(null);
                 if (security == null) {
                     String reference = rawTrade.jjNm() != null && !rawTrade.jjNm().isBlank()
                             ? rawTrade.jjNm() : rawTrade.koscomCd();

@@ -3,6 +3,8 @@ package com.kfp.aams.domain.foreignassetmanagement.service;
 import com.kfp.aams.common.service.WorkDateService;
 import com.kfp.aams.domain.foreignassetmanagement.dto.Ja036bDto;
 import com.kfp.aams.domain.foreignassetmanagement.mapper.Ja036bMapper;
+import com.kfp.aams.domain.usportfoliomodel.entity.Sym0ya;
+import com.kfp.aams.domain.usportfoliomodel.repository.Sym0yaRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +20,7 @@ public class Ja036bService {
 
     private final Ja036bMapper mapper;
     private final WorkDateService workDateService;
+    private final Sym0yaRepository sym0yaRepository;
 
     @Transactional(readOnly = true)
     public List<Ja036bDto> getList(String corpGr, String ymd) {
@@ -34,7 +37,10 @@ public class Ja036bService {
         if (currency == null || currency.isBlank()) {
             return "";
         }
-        String jmCd = mapper.selectDefaultGyuljeJmCd(corpGr, currency.trim());
+        String jmCd = sym0yaRepository.findFirstByCorpGrAndCurrencyAndGyuljeJmAndJasanGb(
+                        corpGr, currency.trim(), "Y", "5")
+                .map(Sym0ya::getJmCd)
+                .orElse(null);
         return jmCd != null ? jmCd.trim() : "";
     }
 

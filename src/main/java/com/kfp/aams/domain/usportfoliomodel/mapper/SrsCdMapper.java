@@ -15,11 +15,6 @@ import java.util.List;
 public interface SrsCdMapper {
 
     /**
-     * 해외파생 생성종목 마스터 목록 조회 (d_srs_cd1.srd)
-     */
-    List<SrsCdMasterDto> selectMasterList(@Param("isinCd") String isinCd);
-
-    /**
      * 해외옵션 일별 시세 내역 조회 (d_srs_cd2.srd)
      */
     List<SrsCdDetailDto> selectDetailList(@Param("corpGr") String corpGr,

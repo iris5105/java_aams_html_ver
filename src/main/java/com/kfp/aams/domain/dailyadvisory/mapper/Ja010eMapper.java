@@ -29,8 +29,4 @@ public interface Ja010eMapper {
 
     Ja010eImportFundDto selectImportFundByAccountSuffix(@Param("corpGr") String corpGr,
                                                         @Param("acctNoSuffix") String acctNoSuffix);
-
-    Ja010eImportSecurityDto selectImportSecurityByKoscomCd(@Param("koscomCd") String koscomCd);
-
-    Ja010eImportSecurityDto selectImportSecurityByName(@Param("jjNm") String jjNm);
 }

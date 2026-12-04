@@ -46,11 +46,6 @@ public interface Ja032ePutMapper {
     String selectOptionJmCdPrefix(@Param("mangiYmd") LocalDate mangiYmd, @Param("srsCd") String srsCd);
 
     /**
-     * TT 세부코드명 조회 (SZX0GR 기반)
-     */
-    String selectTtTitle(@Param("tt") String tt);
-
-    /**
      * USPM_PORT 갱신 (tt, instDays, mangi, dt, putZ)
      */
     int updateUspmPort(Ja032ePutFundDto dto);

@@ -1,7 +1,9 @@
 package com.kfp.aams.domain.usportfoliomodel.service;
 
 import com.kfp.aams.domain.usportfoliomodel.dto.Ja032hDto;
+import com.kfp.aams.domain.usportfoliomodel.entity.ApiFrgncodeId;
 import com.kfp.aams.domain.usportfoliomodel.mapper.Ja032hMapper;
+import com.kfp.aams.domain.usportfoliomodel.repository.ApiFrgncodeRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -24,13 +26,25 @@ import java.util.Map;
 public class Ja032hService {
 
     private final Ja032hMapper mapper;
+    private final ApiFrgncodeRepository apiFrgncodeRepository;
 
     /**
      * 해외 코드 목록 조회
      */
     @Transactional(readOnly = true)
     public List<Ja032hDto> searchList(String frid, String keyword) {
-        return mapper.selectList(frid, keyword);
+        return apiFrgncodeRepository.searchList(frid, keyword).stream()
+                .map(e -> Ja032hDto.builder()
+                        .frid(e.getFrid())
+                        .frgn(e.getFrgn())
+                        .enam(e.getEnam())
+                        .knam(e.getKnam())
+                        .symb(e.getSymb())
+                        .exid(e.getExid())
+                        .mkcd(e.getMkcd())
+                        .mkid(e.getMkid())
+                        .build())
+                .toList();
     }
 
     /**
@@ -67,8 +81,7 @@ public class Ja032hService {
             }
             // 신규 등록 처리
             else if (Boolean.TRUE.equals(dto.getIsNew()) || "C".equalsIgnoreCase(dto.getRowStatus())) {
-                int count = mapper.selectCountById(frid, frgn);
-                if (count > 0) {
+                if (apiFrgncodeRepository.existsById(new ApiFrgncodeId(frid, frgn))) {
                     mapper.update(dto);
                     updateCount++;
                 } else {
@@ -128,8 +141,7 @@ public class Ja032hService {
                 }
 
                 // 기등록 여부 확인
-                int count = mapper.selectCountById(frid, frgn);
-                if (count > 0) {
+                if (apiFrgncodeRepository.existsById(new ApiFrgncodeId(frid, frgn))) {
                     skipCount++;
                     continue;
                 }

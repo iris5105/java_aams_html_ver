@@ -3,6 +3,8 @@ package com.kfp.aams.domain.foreignassetmanagement.service;
 import com.kfp.aams.common.service.WorkDateService;
 import com.kfp.aams.domain.foreignassetmanagement.dto.Ja035mDto;
 import com.kfp.aams.domain.foreignassetmanagement.mapper.Ja035mMapper;
+import com.kfp.aams.domain.usportfoliomodel.entity.Syx2mm;
+import com.kfp.aams.domain.usportfoliomodel.repository.Syx2mmRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +23,7 @@ public class Ja035mService {
 
     private final Ja035mMapper mapper;
     private final WorkDateService workDateService;
+    private final Syx2mmRepository syx2mmRepository;
 
     @Transactional(readOnly = true)
     public List<Ja035mDto> getList(String corpGr, String ymd, String trCd) {
@@ -82,7 +85,9 @@ public class Ja035mService {
         if (trustee == null || trustee.isBlank()) {
             return "";
         }
-        String currency = mapper.selectTrusteeCurrency(corpGr, trustee);
+        String currency = syx2mmRepository.findFirstByCorpGrAndTrustee(corpGr, trustee)
+                .map(Syx2mm::getCurrency)
+                .orElse(null);
         return currency != null ? currency.trim() : "";
     }
 

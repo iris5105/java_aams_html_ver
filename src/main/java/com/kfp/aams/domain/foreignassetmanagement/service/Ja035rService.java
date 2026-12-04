@@ -2,6 +2,10 @@ package com.kfp.aams.domain.foreignassetmanagement.service;
 
 import com.kfp.aams.domain.foreignassetmanagement.dto.Ja035rDto;
 import com.kfp.aams.domain.foreignassetmanagement.mapper.Ja035rMapper;
+import com.kfp.aams.domain.usportfoliomodel.entity.Szx0gr;
+import com.kfp.aams.domain.usportfoliomodel.entity.Szx0wa;
+import com.kfp.aams.domain.usportfoliomodel.repository.Szx0grRepository;
+import com.kfp.aams.domain.usportfoliomodel.repository.Szx0waRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +23,8 @@ import java.util.Map;
 public class Ja035rService {
 
     private final Ja035rMapper mapper;
+    private final Szx0waRepository szx0waRepository;
+    private final Szx0grRepository szx0grRepository;
 
     @Transactional(readOnly = true)
     public List<Ja035rDto> getList(String corpGr) {
@@ -33,7 +39,9 @@ public class Ja035rService {
         if (nationCd == null || nationCd.isBlank()) {
             return "";
         }
-        String cur = mapper.selectCurrencyByNation(nationCd.trim().toUpperCase());
+        String cur = szx0waRepository.findFirstByNationCd(nationCd.trim().toUpperCase())
+                .map(Szx0wa::getCurrency)
+                .orElse(null);
         return cur != null ? cur.trim() : "";
     }
 
@@ -42,7 +50,9 @@ public class Ja035rService {
         if (currency == null || currency.isBlank()) {
             return "";
         }
-        String nation = mapper.selectNationByCurrency(currency.trim().toUpperCase());
+        String nation = szx0waRepository.findFirstByCurrency(currency.trim().toUpperCase())
+                .map(Szx0wa::getNationCd)
+                .orElse(null);
         return nation != null ? nation.trim() : "";
     }
 
@@ -54,7 +64,9 @@ public class Ja035rService {
             result.put("currency", "");
             return result;
         }
-        String nation = mapper.selectNationByStockGb(stockGb.trim().toUpperCase());
+        String nation = szx0grRepository.findFirstByGrCdAndSebuCd("Q0", stockGb.trim().toUpperCase())
+                .map(Szx0gr::getSebuCdEfnm)
+                .orElse(null);
         String resolvedNation = nation != null ? nation.trim() : "";
         String resolvedCurrency = "";
         if (!resolvedNation.isEmpty()) {

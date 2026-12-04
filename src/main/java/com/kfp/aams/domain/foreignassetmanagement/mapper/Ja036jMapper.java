@@ -11,8 +11,6 @@ public interface Ja036jMapper {
     List<Ja036jDto> selectList(@Param("corpGr") String corpGr, @Param("ymd") String ymd,
                                @Param("jasanGb") String jasanGb);
 
-    String selectSecurityCode(@Param("corpGr") String corpGr, @Param("yjCd") String yjCd,
-                              @Param("jasanGb") String jasanGb);
 
     int mergeClose(Ja036jDto dto);
 

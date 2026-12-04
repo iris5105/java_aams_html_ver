@@ -34,8 +34,6 @@ public interface Ja035nMapper {
     String selectOpenYmd(@Param("ymd") String ymd,
                          @Param("offset") String offset);
 
-    String selectTrusteeCurrency(@Param("corpGr") String corpGr,
-                                 @Param("trustee") String trustee);
 
     BigDecimal selectGijunRt(@Param("corpGr") String corpGr,
                              @Param("gijunYmd") String gijunYmd,

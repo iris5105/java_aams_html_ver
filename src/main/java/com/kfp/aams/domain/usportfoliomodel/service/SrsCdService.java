@@ -2,7 +2,9 @@ package com.kfp.aams.domain.usportfoliomodel.service;
 
 import com.kfp.aams.domain.usportfoliomodel.dto.SrsCdDetailDto;
 import com.kfp.aams.domain.usportfoliomodel.dto.SrsCdMasterDto;
+import com.kfp.aams.domain.usportfoliomodel.entity.SrsCd;
 import com.kfp.aams.domain.usportfoliomodel.mapper.SrsCdMapper;
+import com.kfp.aams.domain.usportfoliomodel.repository.SrsCdRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -22,13 +24,29 @@ import java.util.List;
 public class SrsCdService {
 
     private final SrsCdMapper srsCdMapper;
+    private final SrsCdRepository srsCdRepository;
 
     /**
      * 해외파생 생성종목 마스터 목록 조회 (d_srs_cd1)
      */
     public List<SrsCdMasterDto> getMasterList(String isinCd) {
         String searchParam = (isinCd != null && !isinCd.isBlank() && !isinCd.equals("%")) ? isinCd.trim() : null;
-        return srsCdMapper.selectMasterList(searchParam);
+        List<SrsCd> entities = (searchParam != null)
+                ? srsCdRepository.findByIsinCdContainingOrderByWeekAscStkprcAsc(searchParam)
+                : srsCdRepository.findAllByOrderByWeekAscStkprcAsc();
+        return entities.stream()
+                .map(e -> SrsCdMasterDto.builder()
+                        .srsCd(e.getSrsCd())
+                        .stkprc(e.getStkprc())
+                        .blbgTckr(e.getBlbgTckr())
+                        .isinCd(e.getIsinCd())
+                        .exchCd(e.getExchCd())
+                        .crcCd(e.getCrcCd())
+                        .exprDate(e.getExprDate())
+                        .gijunStkprcYn(e.getGijunStkprcYn())
+                        .week(e.getWeek())
+                        .build())
+                .toList();
     }
 
     /**

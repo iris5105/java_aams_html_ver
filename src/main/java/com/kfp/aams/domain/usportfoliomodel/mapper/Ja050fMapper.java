@@ -13,8 +13,6 @@ import java.util.List;
 @Mapper
 public interface Ja050fMapper {
 
-    List<Ja050fMasterDto> selectMasterList();
-
     List<Ja050fDetailDto> selectDetailList(@Param("chkNo") String chkNo);
 
     int insertMaster(Ja050fMasterDto row);

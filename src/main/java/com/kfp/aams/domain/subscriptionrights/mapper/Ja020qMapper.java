@@ -20,9 +20,4 @@ public interface Ja020qMapper {
      * TABLE(F_GUGAN) 함수 결과 조회
      */
     Ja020qGuganRawDto selectGuganRaw(@Param("corpGr") String corpGr, @Param("fundCd") String fundCd, @Param("ymd") LocalDate ymd);
-
-    /**
-     * SZM0IA 최초설정일자(fst_seolj_ymd) 조회 (전구간 탭용)
-     */
-    LocalDate selectFstSeoljYmd(@Param("corpGr") String corpGr, @Param("fundCd") String fundCd);
 }

@@ -24,8 +24,6 @@ public interface Ja035mMapper {
 
     List<String> selectHighlightDates(@Param("corpGr") String corpGr);
 
-    String selectTrusteeCurrency(@Param("corpGr") String corpGr,
-                                 @Param("trustee") String trustee);
 
     BigDecimal selectGijunRt(@Param("corpGr") String corpGr,
                              @Param("gijunYmd") String gijunYmd,

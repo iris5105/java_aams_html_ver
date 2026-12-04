@@ -1,7 +1,12 @@
 package com.kfp.aams.domain.usportfoliomodel.service;
 
+import com.kfp.aams.domain.dailyadvisory.entity.Szm0ia;
+import com.kfp.aams.domain.dailyadvisory.repository.Szm0iaRepository;
 import com.kfp.aams.domain.usportfoliomodel.dto.Ja035bDto;
+import com.kfp.aams.domain.usportfoliomodel.entity.Syx2mm;
 import com.kfp.aams.domain.usportfoliomodel.mapper.Ja035bMapper;
+import com.kfp.aams.domain.usportfoliomodel.repository.Sym0yaRepository;
+import com.kfp.aams.domain.usportfoliomodel.repository.Syx2mmRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -21,6 +26,9 @@ import java.util.Map;
 public class Ja035bService {
 
     private final Ja035bMapper ja035bMapper;
+    private final Syx2mmRepository syx2mmRepository;
+    private final Szm0iaRepository szm0iaRepository;
+    private final Sym0yaRepository sym0yaRepository;
 
     /**
      * 해외주식 매매내역 목록 조회
@@ -59,7 +67,9 @@ public class Ja035bService {
      */
     @Transactional(readOnly = true)
     public String getTrusteeCurrency(String corpGr, String trustee) {
-        return ja035bMapper.selectTrusteeCurrency(corpGr, trustee);
+        return syx2mmRepository.findFirstByCorpGrAndTrustee(corpGr, trustee)
+                .map(Syx2mm::getCurrency)
+                .orElse(null);
     }
 
     /**
@@ -67,7 +77,9 @@ public class Ja035bService {
      */
     @Transactional(readOnly = true)
     public String getFundTrCoCd(String corpGr, String fundCd) {
-        return ja035bMapper.selectFundTrCoCd(corpGr, fundCd);
+        return szm0iaRepository.findByCorpGrAndFundCd(corpGr, fundCd)
+                .map(Szm0ia::getMgCd)
+                .orElse(null);
     }
 
     /**
@@ -75,7 +87,15 @@ public class Ja035bService {
      */
     @Transactional(readOnly = true)
     public Map<String, Object> getItemInfo(String corpGr, String jmCd) {
-        return ja035bMapper.selectItemInfo(corpGr, jmCd);
+        return sym0yaRepository.findFirstByCorpGrAndJmCd(corpGr, jmCd)
+                .map(item -> {
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("yj_cd", item.getJmCd());
+                    map.put("xx_yj_cd", item.getJmNm());
+                    map.put("currency", item.getCurrency());
+                    return map;
+                })
+                .orElse(null);
     }
 
     /**
@@ -128,7 +148,7 @@ public class Ja035bService {
 
                 // 매매처코드 누락 시 펀드 기본 매매처 조회 세팅
                 if (dto.getTrCoCd() == null || dto.getTrCoCd().trim().isEmpty()) {
-                    dto.setTrCoCd(ja035bMapper.selectFundTrCoCd(dto.getCorpGr(), dto.getFundCd()));
+                    dto.setTrCoCd(getFundTrCoCd(dto.getCorpGr(), dto.getFundCd()));
                 }
 
                 inserted += ja035bMapper.insertSyt0mg(dto);

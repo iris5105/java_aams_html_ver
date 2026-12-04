@@ -49,11 +49,6 @@ public interface Ja021cMapper {
                                             @Param("balhCo") String balhCo);
 
     /**
-     * 발행기관 액면가 조회
-     */
-    BigDecimal selectBalhAekm(@Param("balhCo") String balhCo);
-
-    /**
      * 배정방법 기본값 조회 (woos_ilban_gb <> '0')
      */
     String selectBaejMthDefault(@Param("balhCo") String balhCo);

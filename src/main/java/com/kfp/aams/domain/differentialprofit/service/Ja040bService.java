@@ -5,6 +5,7 @@ import com.kfp.aams.domain.differentialprofit.dto.Ja040bMasterDto;
 import com.kfp.aams.domain.differentialprofit.dto.Ja040bMedoCalcRequestDto;
 import com.kfp.aams.domain.differentialprofit.dto.Ja040bSaveRequestDto;
 import com.kfp.aams.domain.differentialprofit.mapper.Ja040bMapper;
+import com.kfp.aams.domain.differentialprofit.repository.Szm0fdRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +23,7 @@ import java.util.Map;
 public class Ja040bService {
 
     private final Ja040bMapper mapper;
+    private final Szm0fdRepository szm0fdRepository;
 
     @Transactional(readOnly = true)
     public List<Ja040bMasterDto> getMasterList(String corpGr, String mcCode) {
@@ -35,7 +37,15 @@ public class Ja040bService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getDefaultSubFunds(String corpGr, String mcCode) {
-        return mapper.selectDefaultSubFunds(corpGr, mcCode);
+        return szm0fdRepository.findDefaultSubFunds(corpGr, mcCode).stream()
+                .map(f -> {
+                    Map<String, Object> row = new HashMap<>();
+                    row.put("fundCd", f.getFundCd());
+                    row.put("fundNm", f.getFundNm());
+                    row.put("fundEnm", f.getFundEnm());
+                    return row;
+                })
+                .toList();
     }
 
     @Transactional

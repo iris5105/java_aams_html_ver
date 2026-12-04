@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<!--
+    W_JA051A: 자료교환 FTP CONFIG 관리 (wt_list)
+    PowerBuilder 원본:
+      - w_ja051a.srw (eb_direct_retrieve = true, dw_c hidden)
+      - dw_list: d_ja051a1.srd (SHELL_CFG)
+-->
+<div class="view-container layout-single ja051a-container layout-mobile-stack-container"
+     th:fragment="ja051aView"
+     data-pgm-id="W_JA051A"
+     th:data-corp-gr="${corpGr}">
+
+    <style>
+        .ja051a-container .ja051a-grid-section {
+            flex: 1 1 auto;
+            min-height: 0;
+            padding: 8px 12px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+        .ja051a-container .ja051a-grid-wrapper {
+            flex: 1 1 auto;
+            height: 100%;
+            width: 100%;
+            overflow: hidden;
+        }
+    </style>
+
+    <!-- 1. 상단 공통 툴바 -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- 2. 메인 그리드 (d_ja051a1: SHELL_CFG) -->
+    <div class="grid-section ja051a-grid-section">
+        <div class="grid-table-wrapper grid-table-wrapper--frame-owner aams-grid-card ja051a-grid-wrapper">
+            <div id="ja051a-grid" class="tabulator-aams-grid"></div>
+        </div>
+    </div>
+
+    <script th:inline="javascript">
+        (function () {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+            if (!pane) return;
+
+            const apiBase = '/api/usportfoliomodel/ja051a';
+            const gridEl = pane.querySelector('#ja051a-grid');
+            let grid = null;
+
+            function markRowUpdated(row) {
+                const d = row.getData();
+                if (!d) return;
+                if (!d.isNew) {
+                    row.update({ isUpdated: true, rowStatus: 'U' });
+                }
+            }
+
+            function initGrid() {
+                if (!gridEl || typeof Tabulator === 'undefined') return;
+
+                grid = new Tabulator(gridEl, {
+                    layout: "fitDataFill",
+                    height: "100%",
+                    selectableRows: 1,
+                    placeholder: "조회된 FTP 설정 내역이 없습니다.",
+                    columns: [
+                        {
+                            title: "No.",
+                            field: "fseq",
+                            width: 52,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            headerSort: false,
+                            formatter: function (cell) {
+                                return cell.getRow().getPosition(true);
+                            }
+                        },
+                        {
+                            title: "BASENM",
+                            field: "basenm",
+                            width: 120,
+                            headerHozAlign: "center",
+                            editor: "input",
+                            cellClick: function (e, cell) {
+                                if (typeof window.aamsCellEdit === 'function') window.aamsCellEdit(e, cell);
+                            }
+                        },
+                        {
+                            title: "송수신<br>방향",
+                            field: "srFlag",
+                            width: 82,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            editor: "list",
+                            editorParams: {
+                                values: { "S": "SEND", "R": "RECV" }
+                            },
+                            formatter: function (cell) {
+                                const v = cell.getValue();
+                                if (v === 'R') {
+                                    return '<span class="cell-text-red">RECV</span>';
+                                }
+                                if (v === 'S') {
+                                    return 'SEND';
+                                }
+                                return v || '';
+                            },
+                            cellClick: function (e, cell) {
+                                if (typeof window.aamsCellEdit === 'function') window.aamsCellEdit(e, cell);
+                            }
+                        },
+                        {
+                            title: "MODE",
+                            field: "ftpMode",
+                            width: 85,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            editor: "input",
+                            cellClick: function (e, cell) {
+                                if (typeof window.aamsCellEdit === 'function') window.aamsCellEdit(e, cell);
+                            }
+                        },
+                        {
+                            title: "FTP SEVER IP",
+                            field: "ftpSvr",
+                            width: 165,
+                            headerHozAlign: "center",
+                            editor: "input",
+                            cellClick: function (e, cell) {
+                                if (typeof window.aamsCellEdit === 'function') window.aamsCellEdit(e, cell);
+                            }
+                        },
+                        {
+                            title: "FTP<br>user",
+                            field: "ftpUser",
+                            width: 125,
+                            headerHozAlign: "center",
+                            editor: "input",
+                            cellClick: function (e, cell) {
+                                if (typeof window.aamsCellEdit === 'function') window.aamsCellEdit(e, cell);
+                            }
+                        },
+                        {
+                            title: "FTP<br>password",
+                            field: "ftpPswd",
+                            width: 170,
+                            headerHozAlign: "center",
+                            editor: "input",
+                            cellClick: function (e, cell) {
+                                if (typeof window.aamsCellEdit === 'function') window.aamsCellEdit(e, cell);
+                            }
+                        },
+                        {
+                            title: "Passive",
+                            field: "passive",
+                            width: 75,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            formatter: function (cell) {
+                                const checked = String(cell.getValue() || '') === '1' ? 'checked' : '';
+                                return '<input type="checkbox" class="form-check-input aams-grid-checkbox" ' + checked + ' />';
+                            },
+                            cellClick: function (e, cell) {
+                                e.stopPropagation();
+                                const row = cell.getRow();
+                                const d = row.getData();
+                                const nextVal = String(d.passive || '') === '1' ? '0' : '1';
+                                row.update({
+                                    passive: nextVal,
+                                    isUpdated: !d.isNew,
+                                    rowStatus: d.isNew ? 'C' : 'U'
+                                });
+                            }
+                        },
+                        {
+                            title: "PORT",
+                            field: "ftpPort",
+                            width: 80,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            editor: "input",
+                            cellClick: function (e, cell) {
+                                if (typeof window.aamsCellEdit === 'function') window.aamsCellEdit(e, cell);
+                            }
+                        },
+                        {
+                            title: "Local<br>position",
+                            field: "ldir",
+                            width: 210,
+                            headerHozAlign: "center",
+                            editor: "input",
+                            cellClick: function (e, cell) {
+                                if (typeof window.aamsCellEdit === 'function') window.aamsCellEdit(e, cell);
+                            }
+                        },
+                        {
+                            title: "Relative<br>position",
+                            field: "rdir",
+                            width: 210,
+                            headerHozAlign: "center",
+                            editor: "input",
+                            cellClick: function (e, cell) {
+                                if (typeof window.aamsCellEdit === 'function') window.aamsCellEdit(e, cell);
+                            }
+                        },
+                        {
+                            title: "LOCK<br>sec",
+                            field: "lockSec",
+                            width: 75,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            editor: "input",
+                            cellClick: function (e, cell) {
+                                if (typeof window.aamsCellEdit === 'function') window.aamsCellEdit(e, cell);
+                            }
+                        }
+                    ]
+                });
+
+                grid.on("cellEdited", function (cell) {
+                    markRowUpdated(cell.getRow());
+                });
+            }
+
+            async function loadData() {
+                if (!grid) return;
+                try {
+                    const res = await fetch(apiBase + '/list');
+                    if (!res.ok) {
+                        if (typeof showToast === 'function') showToast('조회에 실패했습니다.', 'error');
+                        return;
+                    }
+                    const rows = await res.json();
+                    await grid.setData(Array.isArray(rows) ? rows : []);
+                    const firstRow = grid.getRows()[0];
+                    if (firstRow) firstRow.select();
+                } catch (e) {
+                    console.error('[W_JA051A] loadData error:', e);
+                    if (typeof showToast === 'function') showToast('조회 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            function addNewRow() {
+                if (!grid) return;
+                const newRow = {
+                    basenm: '',
+                    srFlag: 'S',
+                    ftpMode: 'ftp',
+                    ftpSvr: '',
+                    ftpUser: '',
+                    ftpPswd: '',
+                    ftpPort: '21',
+                    ldir: '/data/icam/FTP_SEC',
+                    rdir: '.',
+                    lockSec: '5',
+                    passive: '0',
+                    isNew: true,
+                    isUpdated: false,
+                    isDeleted: false,
+                    rowStatus: 'C'
+                };
+                grid.addRow(newRow, false).then(function (row) {
+                    if (row) {
+                        row.select();
+                        const cell = row.getCell('basenm');
+                        if (cell) cell.edit();
+                    }
+                });
+            }
+
+            function copySelectedRow() {
+                if (!grid) return;
+                const selected = grid.getSelectedRows();
+                if (!selected || selected.length === 0) {
+                    if (typeof showToast === 'function') showToast('복사할 행을 선택하세요.', 'warning');
+                    return;
+                }
+                const src = Object.assign({}, selected[0].getData());
+                delete src.origBasenm;
+                delete src.origSrFlag;
+                src.isNew = true;
+                src.isUpdated = false;
+                src.isDeleted = false;
+                src.rowStatus = 'C';
+                grid.addRow(src, false).then(function (row) {
+                    if (row) row.select();
+                });
+            }
+
+            function deleteSelectedRow() {
+                if (!grid) return;
+                const selected = grid.getSelectedRows();
+                if (!selected || selected.length === 0) {
+                    if (typeof showToast === 'function') showToast('삭제할 행을 선택하세요.', 'warning');
+                    return;
+                }
+                const row = selected[0];
+                const d = row.getData();
+                if (!d) return;
+                if (d.isNew) {
+                    row.delete();
+                } else {
+                    row.update({ isDeleted: true, rowStatus: 'D' });
+                    row.getElement().style.display = 'none';
+                }
+            }
+
+            async function saveData() {
+                if (!grid) return;
+                const changedRows = grid.getData().filter(function (d) {
+                    return d && (d.isNew || d.isUpdated || d.isDeleted);
+                });
+                if (changedRows.length === 0) {
+                    if (typeof showToast === 'function') showToast('변경된 내역이 없습니다.', 'info');
+                    return;
+                }
+
+                try {
+                    const res = await fetch(apiBase + '/save', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(changedRows)
+                    });
+                    const body = await res.json();
+                    if (!res.ok || !body.success) {
+                        if (typeof showToast === 'function') showToast(body.error || '저장에 실패했습니다.', 'error');
+                        return;
+                    }
+                    if (typeof showToast === 'function') showToast(body.message || '저장되었습니다.', 'success');
+                    await loadData();
+                } catch (e) {
+                    console.error('[W_JA051A] saveData error:', e);
+                    if (typeof showToast === 'function') showToast('저장 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            pane.onSearch = function () {
+                loadData();
+            };
+
+            pane.onInput = function () {
+                addNewRow();
+            };
+
+            pane.onCopy = function () {
+                copySelectedRow();
+            };
+
+            pane.onDelete = function () {
+                deleteSelectedRow();
+            };
+
+            pane.onSave = function () {
+                saveData();
+            };
+
+            pane.onExcel = function () {
+                if (grid) {
+                    grid.download("xlsx", "자료교환_FTP_CONFIG.xlsx", { sheetName: "FTP_CONFIG" });
+                }
+            };
+
+            pane.onRefresh = pane.onClear = function () {
+                loadData();
+                if (typeof showToast === 'function') {
+                    showToast('화면이 초기화되었습니다.', 'info');
+                }
+            };
+
+            // 초기화 및 진입 시 자동 조회 (w_ja051a.srw: eb_direct_retrieve = true)
+            initGrid();
+            loadData();
+        })();
+    </script>
+</div>
+</html>

@@ -3,6 +3,7 @@ package com.kfp.aams.domain.assetmanagement.service;
 import com.kfp.aams.domain.assetmanagement.dto.Ja031mDto;
 import com.kfp.aams.domain.assetmanagement.dto.Ja031mSaveRequest;
 import com.kfp.aams.domain.assetmanagement.mapper.Ja031mMapper;
+import com.kfp.aams.domain.assetmanagement.repository.Skt0hsRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -23,6 +24,7 @@ import java.util.Map;
 public class Ja031mService {
 
     private final Ja031mMapper mapper;
+    private final Skt0hsRepository skt0hsRepository;
 
     /**
      * 출금거래 목록 조회
@@ -106,7 +108,7 @@ public class Ja031mService {
                     if (row.getFundCd() == null || row.getFundCd().isBlank()) {
                         throw new IllegalArgumentException("펀드번호(관리번호)는 필수 입력 항목입니다.");
                     }
-                    if (mapper.existsSkt0hs(corpGr, ymd, row.getFundCd().trim(), trCd) > 0) {
+                    if (skt0hsRepository.existsByCorpGrAndTrYmdAndFundCdAndTrCd(corpGr, ymd, row.getFundCd().trim(), trCd)) {
                         throw new IllegalArgumentException("이미 등록된 관리번호[" + row.getFundCd() + "]입니다.");
                     }
                     mapper.insertSkt0hs(row);

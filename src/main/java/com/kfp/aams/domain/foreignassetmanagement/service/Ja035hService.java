@@ -2,6 +2,10 @@ package com.kfp.aams.domain.foreignassetmanagement.service;
 
 import com.kfp.aams.domain.foreignassetmanagement.dto.Ja035hDto;
 import com.kfp.aams.domain.foreignassetmanagement.mapper.Ja035hMapper;
+import com.kfp.aams.domain.usportfoliomodel.entity.Sym0ya;
+import com.kfp.aams.domain.usportfoliomodel.entity.Syx2mm;
+import com.kfp.aams.domain.usportfoliomodel.repository.Sym0yaRepository;
+import com.kfp.aams.domain.usportfoliomodel.repository.Syx2mmRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +23,8 @@ import java.util.Map;
 public class Ja035hService {
 
     private final Ja035hMapper mapper;
+    private final Sym0yaRepository sym0yaRepository;
+    private final Syx2mmRepository syx2mmRepository;
 
     @Transactional(readOnly = true)
     public List<Ja035hDto> getList(String corpGr, String ymd) {
@@ -40,16 +46,24 @@ public class Ja035hService {
     public Map<String, String> getItemInfo(String corpGr, String yjCd, String currency) {
         String resolvedCur = (currency != null && !currency.isBlank()) ? currency.trim() : "";
         if (resolvedCur.isEmpty() && yjCd != null && !yjCd.isBlank()) {
-            String itemCur = mapper.selectItemCurrency(corpGr, yjCd);
+            String itemCur = sym0yaRepository.findFirstByCorpGrAndJmCd(corpGr, yjCd)
+                    .map(Sym0ya::getCurrency)
+                    .orElse(null);
             if (itemCur != null) resolvedCur = itemCur.trim();
         }
         if (!resolvedCur.isEmpty()) {
-            String trusteeCur = mapper.selectTrusteeCurrency(corpGr, resolvedCur);
+            String trusteeCur = syx2mmRepository.findFirstByCorpGrAndTrustee(corpGr, resolvedCur)
+                    .map(Syx2mm::getCurrency)
+                    .orElse(null);
             if (trusteeCur != null && !trusteeCur.isBlank()) {
                 resolvedCur = trusteeCur.trim();
             }
         }
-        String gyuljeJmCd = !resolvedCur.isEmpty() ? mapper.selectDefaultGyuljeJmCd(corpGr, resolvedCur) : "";
+        String gyuljeJmCd = !resolvedCur.isEmpty()
+                ? sym0yaRepository.findFirstByCorpGrAndCurrencyAndGyuljeJm(corpGr, resolvedCur, "Y")
+                        .map(Sym0ya::getJmCd)
+                        .orElse("")
+                : "";
         String trustee = !resolvedCur.isEmpty() ? resolvedCur + "01" : "";
         return Map.of(
                 "currency", resolvedCur,
@@ -60,9 +74,15 @@ public class Ja035hService {
 
     @Transactional(readOnly = true)
     public Map<String, String> getTrusteeInfo(String corpGr, String trustee) {
-        String cur = (trustee != null && !trustee.isBlank()) ? mapper.selectTrusteeCurrency(corpGr, trustee) : "";
+        String cur = (trustee != null && !trustee.isBlank())
+                ? syx2mmRepository.findFirstByCorpGrAndTrustee(corpGr, trustee).map(Syx2mm::getCurrency).orElse("")
+                : "";
         if (cur == null) cur = "";
-        String gyuljeJmCd = !cur.isBlank() ? mapper.selectDefaultGyuljeJmCd(corpGr, cur) : "";
+        String gyuljeJmCd = !cur.isBlank()
+                ? sym0yaRepository.findFirstByCorpGrAndCurrencyAndGyuljeJm(corpGr, cur, "Y")
+                        .map(Sym0ya::getJmCd)
+                        .orElse("")
+                : "";
         return Map.of(
                 "currency", cur,
                 "gyuljeJmCd", gyuljeJmCd != null ? gyuljeJmCd : ""

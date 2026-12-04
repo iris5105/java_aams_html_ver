@@ -34,13 +34,6 @@ public interface Ja032fMapper {
     int insertSym0ya(Ja032fMasterDto dto);
 
     /**
-     * SYM0YA 존재 여부 체크
-     */
-    int countSym0ya(@Param("corpGr") String corpGr,
-                    @Param("jmCd") String jmCd,
-                    @Param("jasanGb") String jasanGb);
-
-    /**
      * API_Q 등록
      */
     int insertApiQ(@Param("corpGr") String corpGr,
@@ -59,11 +52,6 @@ public interface Ja032fMapper {
      * API_13_02_200 프로시저 호출
      */
     void callApi1302200(Map<String, Object> params);
-
-    /**
-     * API_GLOBAL_MASTCODE 중복 체크
-     */
-    int selectGlobalMastcodeCount(@Param("rsym") String rsym);
 
     /**
      * API_GLOBAL_MASTCODE 등록

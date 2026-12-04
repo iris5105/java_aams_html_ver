@@ -39,8 +39,6 @@ public interface Ja035eMapper {
     List<String> selectPastTrCds(@Param("corpGr") String corpGr,
                                  @Param("ymd") String ymd);
 
-    BigDecimal selectTaxPer(@Param("corpGr") String corpGr,
-                            @Param("trustee") String trustee);
 
     String selectNextPyungaJoin(@Param("ymd") String ymd);
 

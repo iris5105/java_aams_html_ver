@@ -29,11 +29,6 @@ public interface Ja010hMapper {
     List<LocalDate> selectDistinctDates(@Param("corpGr") String corpGr);
 
     /**
-     * 특정 펀드 단건 조회
-     */
-    Ja010hMasterDto selectFundInfo(@Param("corpGr") String corpGr, @Param("ymd") LocalDate ymd, @Param("fundCd") String fundCd);
-
-    /**
      * 평잔 재계산 프로시저 호출 (SR_PYUNGJAN)
      */
     void callSrPyungjan(@Param("corpGr") String corpGr, @Param("fundCd") String fundCd, @Param("ymd") LocalDate ymd);
@@ -52,9 +47,4 @@ public interface Ja010hMapper {
      * 총 순자산시가액 조회 (w_ja010h1.srw cb_1 종합 엑셀용)
      */
     String selectSunJasanSigaAek(@Param("corpGr") String corpGr, @Param("ymd") LocalDate ymd);
-
-    /**
-     * 2402 회사 전용일자 조회 (w_ja010h1.srw wue_lastopen 명세)
-     */
-    LocalDate selectJunyongYmd(@Param("corpGr") String corpGr);
 }

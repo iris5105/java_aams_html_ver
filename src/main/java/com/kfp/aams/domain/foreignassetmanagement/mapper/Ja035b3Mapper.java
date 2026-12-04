@@ -25,17 +25,12 @@ public interface Ja035b3Mapper {
                         @Param("ymd") String ymd,
                         @Param("fundCd") String fundCd);
 
-    BigDecimal selectUnitAek(@Param("corpGr") String corpGr,
-                             @Param("jmCd") String jmCd);
 
     Map<String, Object> selectTrusteeInfo(@Param("corpGr") String corpGr,
                                           @Param("ymd") String ymd,
                                           @Param("trustee") String trustee);
 
-    String selectTrusteeBankCd(@Param("corpGr") String corpGr,
-                               @Param("trustee") String trustee);
 
-    String selectSjGb(@Param("trCd") String trCd);
 
     int insertSyt0mg(Ja035b3Dto dto);
 

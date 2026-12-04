@@ -2,6 +2,7 @@ package com.kfp.aams.domain.usportfoliomodel.service;
 
 import com.kfp.aams.domain.usportfoliomodel.dto.*;
 import com.kfp.aams.domain.usportfoliomodel.mapper.Ja050Mapper;
+import com.kfp.aams.domain.usportfoliomodel.repository.Szx3ckRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +20,7 @@ import java.util.*;
 public class Ja050Service {
 
     private final Ja050Mapper mapper;
+    private final Szx3ckRepository szx3ckRepository;
 
     public List<Ja050MasterDto> getMasterList(String ymd) {
         List<Ja050MasterDto> result = new ArrayList<>();
@@ -38,7 +40,15 @@ public class Ja050Service {
     }
 
     public List<Map<String, Object>> getErrList(String corpGr) {
-        return mapper.selectErrList(corpGr);
+        return szx3ckRepository.findDistinctErrRows(corpGr).stream()
+                .map(cols -> {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("corpGr", cols[0]);
+                    row.put("errMsg", cols[1]);
+                    row.put("color", cols[2]);
+                    return row;
+                })
+                .toList();
     }
 
     public List<Map<String, Object>> getGwamokList(String corpGr) {
@@ -114,7 +124,7 @@ public class Ja050Service {
             if (!"Y".equalsIgnoreCase(retMsg)) {
                 return Map.of("success", false, "message", retMsg);
             }
-            if (mapper.countCorpErrors(targetCorpGr) > 0) {
+            if (szx3ckRepository.countByCorpGr(targetCorpGr) > 0) {
                 errorCorps.add(targetCorpNm);
             }
         }

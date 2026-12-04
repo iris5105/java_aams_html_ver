@@ -4,6 +4,7 @@ import com.kfp.aams.domain.usportfoliomodel.dto.Ja050fDetailDto;
 import com.kfp.aams.domain.usportfoliomodel.dto.Ja050fMasterDto;
 import com.kfp.aams.domain.usportfoliomodel.dto.Ja050fSaveRequestDto;
 import com.kfp.aams.domain.usportfoliomodel.mapper.Ja050fMapper;
+import com.kfp.aams.domain.usportfoliomodel.repository.Szx0grRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,9 +20,19 @@ import java.util.List;
 public class Ja050fService {
 
     private final Ja050fMapper mapper;
+    private final Szx0grRepository szx0grRepository;
 
     public List<Ja050fMasterDto> getMasterList() {
-        return mapper.selectMasterList();
+        return szx0grRepository.findByGrCdAndSebuCdNotOrderBySebuCdAsc("90", ".").stream()
+                .map(e -> {
+                    Ja050fMasterDto dto = new Ja050fMasterDto();
+                    dto.setGrCd(e.getGrCd());
+                    dto.setSebuCd(e.getSebuCd());
+                    dto.setOrigSebuCd(e.getSebuCd());
+                    dto.setSebuCdNm(e.getSebuCdNm());
+                    return dto;
+                })
+                .toList();
     }
 
     public List<Ja050fDetailDto> getDetailList(String chkNo) {

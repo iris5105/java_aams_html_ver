@@ -58,19 +58,4 @@ public interface Ja032gMapper {
     int deleteDetail(@Param("corpGr") String corpGr,
                      @Param("ymd") String ymd,
                      @Param("jmCd") String jmCd);
-
-    /**
-     * 거래소 코드(stockGb) 기반 국가코드 조회
-     */
-    String selectNationByStockGb(@Param("stockGb") String stockGb);
-
-    /**
-     * 국가코드 기반 기본 통화 조회
-     */
-    String selectCurrencyByNation(@Param("nationCd") String nationCd);
-
-    /**
-     * 통화 기반 국가코드 조회
-     */
-    String selectNationByCurrency(@Param("currency") String currency);
 }

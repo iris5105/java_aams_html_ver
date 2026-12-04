@@ -3,6 +3,8 @@ package com.kfp.aams.domain.assetmanagement.service;
 import com.kfp.aams.domain.assetmanagement.dto.Ja030eDetailDto;
 import com.kfp.aams.domain.assetmanagement.dto.Ja030eMasterDto;
 import com.kfp.aams.domain.assetmanagement.mapper.Ja030eMapper;
+import com.kfp.aams.home.entity.Szx0aa;
+import com.kfp.aams.home.repository.Szx0aaRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -23,6 +25,7 @@ import java.util.Map;
 public class Ja030eService {
 
     private final Ja030eMapper ja030eMapper;
+    private final Szx0aaRepository szx0aaRepository;
 
     /**
      * 상단 보유 채권 종목 목록 조회 (파워빌더 wue_retrieve -> dw_List)
@@ -75,7 +78,9 @@ public class Ja030eService {
             return "";
         }
         try {
-            String name = ja030eMapper.selectCompanyName(corpGr.trim());
+            String name = szx0aaRepository.findById(corpGr.trim())
+                    .map(Szx0aa::getCompanyName)
+                    .orElse(null);
             return name != null ? name.trim() : "";
         } catch (Exception e) {
             log.error("[Ja030eService] getCompanyName 조회 실패: {}", e.getMessage());

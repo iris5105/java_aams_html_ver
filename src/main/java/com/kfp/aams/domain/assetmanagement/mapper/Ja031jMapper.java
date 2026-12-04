@@ -12,11 +12,6 @@ import java.util.Map;
 public interface Ja031jMapper {
 
     /**
-     * GA 테이블 자료 존재 여부 카운트
-     */
-    int countGaData(@Param("corpGr") String corpGr, @Param("ym") String ym);
-
-    /**
      * 금감원 보고서 자료생성 프로시저 호출 (KFP.SR_JA031J)
      */
     void callSrJa031j(Map<String, Object> params);

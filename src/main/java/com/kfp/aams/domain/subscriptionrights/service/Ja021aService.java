@@ -1,10 +1,14 @@
 package com.kfp.aams.domain.subscriptionrights.service;
 
 import com.kfp.aams.common.service.WorkDateService;
+import com.kfp.aams.domain.dailyadvisory.entity.Sjx0jb;
+import com.kfp.aams.domain.dailyadvisory.repository.Sjx0jbRepository;
 import com.kfp.aams.domain.subscriptionrights.dto.Ja021aDetailDto;
 import com.kfp.aams.domain.subscriptionrights.dto.Ja021aMasterDto;
 import com.kfp.aams.domain.subscriptionrights.dto.Ja021aSaveDto;
 import com.kfp.aams.domain.subscriptionrights.mapper.Ja021aMapper;
+import com.kfp.aams.home.entity.Szx0aa;
+import com.kfp.aams.home.repository.Szx0aaRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -21,6 +25,8 @@ public class Ja021aService {
 
     private final Ja021aMapper ja021aMapper;
     private final WorkDateService workDateService;
+    private final Sjx0jbRepository sjx0jbRepository;
+    private final Szx0aaRepository szx0aaRepository;
 
     /**
      * 작업일자 조회 (SZX0AA.HYUN_YMD)
@@ -64,7 +70,9 @@ public class Ja021aService {
         if (balhCo == null || balhCo.isBlank()) {
             return BigDecimal.ZERO;
         }
-        BigDecimal aekm = ja021aMapper.selectBalhAekm(balhCo);
+        BigDecimal aekm = sjx0jbRepository.findById(balhCo)
+                .map(Sjx0jb::getAekm)
+                .orElse(null);
         return aekm != null ? aekm : BigDecimal.ZERO;
     }
 
@@ -135,7 +143,9 @@ public class Ja021aService {
         if (corpGr == null || corpGr.isBlank()) {
             return "";
         }
-        String name = ja021aMapper.selectCompanyName(corpGr.trim());
+        String name = szx0aaRepository.findById(corpGr.trim())
+                .map(Szx0aa::getCompanyName)
+                .orElse(null);
         return name != null ? name.trim() : "";
     }
 }

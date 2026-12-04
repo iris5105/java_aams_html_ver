@@ -33,10 +33,5 @@ public interface Ja030eMapper {
     List<Ja030eDetailDto> selectJa030eDetailList(@Param("corpGr") String corpGr,
                                                  @Param("jmCd") String jmCd,
                                                  @Param("ymd") String ymd);
-
-    /**
-     * 운용사명 조회 (SZX0AA)
-     */
-    String selectCompanyName(@Param("corpGr") String corpGr);
 }
 

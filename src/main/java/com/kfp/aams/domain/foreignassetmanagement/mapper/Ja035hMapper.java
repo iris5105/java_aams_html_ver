@@ -23,14 +23,8 @@ public interface Ja035hMapper {
                                 @Param("ymd") String ymd,
                                 @Param("currency") String currency);
 
-    String selectItemCurrency(@Param("corpGr") String corpGr,
-                              @Param("jmCd") String jmCd);
 
-    String selectTrusteeCurrency(@Param("corpGr") String corpGr,
-                                 @Param("trustee") String trustee);
 
-    String selectDefaultGyuljeJmCd(@Param("corpGr") String corpGr,
-                                   @Param("currency") String currency);
 
     Long selectMaxTrSeq(@Param("corpGr") String corpGr,
                         @Param("ymd") String ymd,

@@ -33,14 +33,6 @@ public interface Ja031kMapper {
                                        @Param("fundCd") String fundCd);
 
     /**
-     * 단건 존재 여부 확인
-     */
-    int existsSkt0hs(@Param("corpGr") String corpGr,
-                     @Param("trYmd") LocalDate trYmd,
-                     @Param("fundCd") String fundCd,
-                     @Param("trCd") String trCd);
-
-    /**
      * CUD - 등록
      */
     int insertSkt0hs(Ja031kDto dto);

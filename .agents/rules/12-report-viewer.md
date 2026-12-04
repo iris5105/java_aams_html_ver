@@ -107,8 +107,11 @@ var reportViewer = (window.AamsReport && typeof window.AamsReport.bindViewer ===
         },
         
         // 5) 5종 포맷 다운로드 시 파일명 규칙
+        // 주의: <script th:inline="javascript"> 내부에서는 정규식 리터럴(/[\\/:*?"<>|]/g)의 '/*'가
+        // Thymeleaf 주석 시작으로 오인되어 TextParseException이 발생하므로 반드시 new RegExp() 사용
         getDownloadName: function (data, params) {
-            var safeNm = (data.fundNm || '').trim().replace(/[\\/:*?"<>|]/g, "_") || "보고서";
+            var invalidChars = new RegExp('[\\\\/:*?"<>|]', 'g');
+            var safeNm = (data.fundNm || '').trim().replace(invalidChars, "_") || "보고서";
             return (getFilterYmd(currentPane) || '') + "_" + safeNm + "(" + (data.fundCd || '') + ")";
         },
         

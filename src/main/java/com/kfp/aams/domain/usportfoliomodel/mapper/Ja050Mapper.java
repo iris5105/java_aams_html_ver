@@ -19,8 +19,6 @@ public interface Ja050Mapper {
 
     List<Ja050MasterDto> selectPendingCorps(@Param("ymd") String ymd);
 
-    List<Map<String, Object>> selectErrList(@Param("corpGr") String corpGr);
-
     List<Map<String, Object>> selectGwamokList(@Param("corpGr") String corpGr);
 
     List<Ja050DetailDto> selectDetailList(@Param("corpGr") String corpGr,
@@ -47,6 +45,4 @@ public interface Ja050Mapper {
     List<Map<String, Object>> selectDiagnoseTargets(@Param("ymd") String ymd);
 
     void callSrJa050(Map<String, Object> params);
-
-    int countCorpErrors(@Param("corpGr") String corpGr);
 }

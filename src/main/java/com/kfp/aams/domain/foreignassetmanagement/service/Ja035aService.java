@@ -2,6 +2,10 @@ package com.kfp.aams.domain.foreignassetmanagement.service;
 
 import com.kfp.aams.domain.foreignassetmanagement.dto.Ja035aDto;
 import com.kfp.aams.domain.foreignassetmanagement.mapper.Ja035aMapper;
+import com.kfp.aams.domain.foreignassetmanagement.entity.Szx0ym;
+import com.kfp.aams.domain.foreignassetmanagement.repository.Szx0ymRepository;
+import com.kfp.aams.domain.usportfoliomodel.entity.Szx0wa;
+import com.kfp.aams.domain.usportfoliomodel.repository.Szx0waRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,6 +21,8 @@ import java.util.List;
 public class Ja035aService {
 
     private final Ja035aMapper mapper;
+    private final Szx0waRepository szx0waRepository;
+    private final Szx0ymRepository szx0ymRepository;
 
     @Transactional(readOnly = true)
     public List<Ja035aDto> getList(String corpGr) {
@@ -31,7 +37,9 @@ public class Ja035aService {
         if (nationCd == null || nationCd.isBlank()) {
             return "";
         }
-        String cur = mapper.selectCurrencyByNation(nationCd.trim().toUpperCase());
+        String cur = szx0waRepository.findFirstByNationCd(nationCd.trim().toUpperCase())
+                .map(Szx0wa::getCurrency)
+                .orElse(null);
         return cur != null ? cur.trim() : "";
     }
 
@@ -48,8 +56,8 @@ public class Ja035aService {
         String mm = digits.substring(4, 6);
         String dd = digits.substring(6, 8);
 
-        String yyCode = mapper.selectIdDaeCd("Y", yyyy);
-        String mmCode = mapper.selectIdDaeCd("M", mm);
+        String yyCode = szx0ymRepository.findFirstByYmdGbAndYmdId("Y", yyyy).map(Szx0ym::getIdDaeCd).orElse(null);
+        String mmCode = szx0ymRepository.findFirstByYmdGbAndYmdId("M", mm).map(Szx0ym::getIdDaeCd).orElse(null);
         if (yyCode == null || yyCode.isBlank()) yyCode = "?";
         if (mmCode == null || mmCode.isBlank()) mmCode = "?";
 

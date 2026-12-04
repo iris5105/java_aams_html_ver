@@ -3,6 +3,7 @@ package com.kfp.aams.domain.assetmanagement.service;
 import com.kfp.aams.domain.assetmanagement.dto.Ja031cDto;
 import com.kfp.aams.domain.assetmanagement.dto.Ja031cSaveRequest;
 import com.kfp.aams.domain.assetmanagement.mapper.Ja031cMapper;
+import com.kfp.aams.domain.assetmanagement.repository.Sst0wcRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +19,7 @@ import java.util.Map;
 public class Ja031cService {
 
     private final Ja031cMapper mapper;
+    private final Sst0wcRepository sst0wcRepository;
 
     @Transactional(readOnly = true)
     public List<Ja031cDto> list(String corpGr, LocalDate ymd, String trCd) {
@@ -69,7 +71,8 @@ public class Ja031cService {
                     if (row.getTrSeqNo() == null || row.getTrSeqNo() < 1) {
                         row.setTrSeqNo(nextSequence(corpGr, request.getYmd(), trCd));
                     }
-                    if (mapper.existsRow(corpGr, request.getYmd(), trCd, row.getFundCd(), row.getTrSeqNo()) > 0) {
+                    if (sst0wcRepository.existsByCorpGrAndTrYmdAndTrCdAndFundCdAndTrSeqNoAndCurrency(
+                            corpGr, request.getYmd(), trCd, row.getFundCd(), row.getTrSeqNo(), "KRW")) {
                         throw new IllegalArgumentException("이미 등록된 순번입니다.");
                     }
                     inserted += mapper.insert(row);

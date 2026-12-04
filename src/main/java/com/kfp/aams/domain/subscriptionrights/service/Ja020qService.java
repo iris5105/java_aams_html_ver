@@ -2,6 +2,8 @@ package com.kfp.aams.domain.subscriptionrights.service;
 
 import com.kfp.aams.common.service.WorkDateService;
 import com.kfp.aams.domain.dailyadvisory.dto.Uzm0hyDto;
+import com.kfp.aams.domain.dailyadvisory.entity.Szm0ia;
+import com.kfp.aams.domain.dailyadvisory.repository.Szm0iaRepository;
 import com.kfp.aams.domain.subscriptionrights.dto.Ja020qGuganRawDto;
 import com.kfp.aams.domain.subscriptionrights.dto.Ja020qReportParamDto;
 import com.kfp.aams.domain.subscriptionrights.mapper.Ja020qMapper;
@@ -25,6 +27,7 @@ public class Ja020qService {
 
     private final Ja020qMapper ja020qMapper;
     private final WorkDateService workDateService;
+    private final Szm0iaRepository szm0iaRepository;
 
     private static final DateTimeFormatter DOT_FORMATTER = DateTimeFormatter.ofPattern("yyyy.MM.dd");
     private static final DateTimeFormatter YYYYMM_FORMATTER = DateTimeFormatter.ofPattern("yyyyMM");
@@ -211,7 +214,9 @@ public class Ja020qService {
         } else if ("tab4".equals(safeTab)) {
             // [탭 4] 전구간
             tabTitle = "전구간";
-            LocalDate fstSeolj = ja020qMapper.selectFstSeoljYmd(corpGr.trim(), fundCd.trim());
+            LocalDate fstSeolj = szm0iaRepository.findByCorpGrAndFundCd(corpGr.trim(), fundCd.trim())
+                    .map(Szm0ia::getFstSeoljYmd)
+                    .orElse(null);
             ldtF = (fstSeolj != null) ? fstSeolj : ymd;
             ldtT = ymd;
             lsG = "전구간 : " + formatDot(ldtF) + " - " + formatDot(ldtT);

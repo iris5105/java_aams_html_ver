@@ -3,6 +3,9 @@ package com.kfp.aams.domain.dailyadvisory.service;
 import com.kfp.aams.common.service.RdReportService;
 import com.kfp.aams.domain.dailyadvisory.dto.Ja010hMasterDto;
 import com.kfp.aams.domain.dailyadvisory.mapper.Ja010hMapper;
+import com.kfp.aams.domain.dailyadvisory.repository.Szm0iaRepository;
+import com.kfp.aams.home.entity.Szx0aa;
+import com.kfp.aams.home.repository.Szx0aaRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -23,13 +26,19 @@ public class Ja010hService {
     private final Ja010hMapper ja010hMapper;
     private final RdReportService rdReportService;
     private final com.kfp.aams.common.service.WorkDateService workDateService;
+    private final Szm0iaRepository szm0iaRepository;
+    private final Szx0aaRepository szx0aaRepository;
 
     public Ja010hService(Ja010hMapper ja010hMapper,
                           RdReportService rdReportService,
-                          com.kfp.aams.common.service.WorkDateService workDateService) {
+                          com.kfp.aams.common.service.WorkDateService workDateService,
+                          Szm0iaRepository szm0iaRepository,
+                          Szx0aaRepository szx0aaRepository) {
         this.ja010hMapper = ja010hMapper;
         this.rdReportService = rdReportService;
         this.workDateService = workDateService;
+        this.szm0iaRepository = szm0iaRepository;
+        this.szx0aaRepository = szx0aaRepository;
     }
 
     /**
@@ -96,7 +105,18 @@ public class Ja010hService {
                 corpGr, ymd, fundCd, collCount, isColl);
 
         // 펀드 정보 조회 (bfYmd, fundNm 등)
-        Ja010hMasterDto fundInfo = ja010hMapper.selectFundInfo(corpGr, ymd, fundCd);
+        Ja010hMasterDto fundInfo = szm0iaRepository.findByCorpGrAndFundCd(corpGr, fundCd)
+                .map(s -> Ja010hMasterDto.builder()
+                        .corpGr(s.getCorpGr())
+                        .fundCd(s.getFundCd())
+                        .fundNm(s.getFundNm())
+                        .workGb("")
+                        .bfYmd(s.getBfGyulYmd() != null ? s.getBfGyulYmd().plusDays(1) : null)
+                        .afGyulYmd(s.getAfGyulYmd())
+                        .secCd(s.getMgCd())
+                        .ymd(ymd)
+                        .build())
+                .orElse(null);
         LocalDate bfYmd = (fundInfo != null) ? fundInfo.getBfYmd() : null;
         String fundNm = (fundInfo != null && fundInfo.getFundNm() != null) ? fundInfo.getFundNm() : "자산명세표";
 
@@ -126,7 +146,16 @@ public class Ja010hService {
         if (corpGr == null || corpGr.isBlank()) {
             return null;
         }
-        return ja010hMapper.selectJunyongYmd(corpGr.trim());
+        return szx0aaRepository.findById(corpGr.trim())
+                .map(Szx0aa::getJunyongYmd)
+                .filter(s -> !s.isBlank())
+                .map(s -> {
+                    String digits = s.replaceAll("[^0-9]", "");
+                    return digits.length() == 8
+                            ? LocalDate.parse(digits, java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+                            : LocalDate.parse(s.trim());
+                })
+                .orElse(null);
     }
 
     /**

@@ -36,12 +36,6 @@ public interface Ja021bMapper {
                                        @Param("balhCo") String balhCo);
 
     /**
-     * 팝업: 종목마스터에서 초기 종목 목록 가져오기 (sjm0jj)
-     */
-    List<Ja021bItemDto> selectInitialBalhItems(@Param("corpGr") String corpGr,
-                                              @Param("balhCo") String balhCo);
-
-    /**
      * 탭 2: 운용사별 예상배당 마스터 목록 조회 (d_ja021b_t21)
      */
     List<Ja021bMasterDto> selectT2MasterList(@Param("corpGr") String corpGr,
@@ -83,11 +77,6 @@ public interface Ja021bMapper {
     List<Ja021bMasterDto> selectT5MasterList(@Param("customerGr") String customerGr,
                                             @Param("ym") String ym,
                                             @Param("workDate") String workDate);
-
-    /**
-     * 발행사 액면가 조회 (sjx0jb.aekm)
-     */
-    BigDecimal selectBalhAekm(@Param("balhCo") String balhCo);
 
     /**
      * 마스터 (SJT0BK) CUD

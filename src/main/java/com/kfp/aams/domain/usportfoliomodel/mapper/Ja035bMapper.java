@@ -57,22 +57,4 @@ public interface Ja035bMapper {
     BigDecimal selectCurrencyRate(@Param("corpGr") String corpGr,
                                   @Param("ymd") String ymd,
                                   @Param("currency") String currency);
-
-    /**
-     * 해외보관처 기본 통화 조회 (SYX2MM)
-     */
-    String selectTrusteeCurrency(@Param("corpGr") String corpGr,
-                                 @Param("trustee") String trustee);
-
-    /**
-     * 펀드 매매처코드 조회 (SZM0IA.mg_cd)
-     */
-    String selectFundTrCoCd(@Param("corpGr") String corpGr,
-                            @Param("fundCd") String fundCd);
-
-    /**
-     * 종목 정보 단건 조회 (SYM0YA)
-     */
-    Map<String, Object> selectItemInfo(@Param("corpGr") String corpGr,
-                                       @Param("jmCd") String jmCd);
 }

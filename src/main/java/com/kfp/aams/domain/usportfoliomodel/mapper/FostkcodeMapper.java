@@ -31,12 +31,4 @@ public interface FostkcodeMapper {
      * @return 반영 건수
      */
     int mergeFostkcode(FostkcodeDto dto);
-
-    /**
-     * 종목코드 존재 여부 확인
-     *
-     * @param srscd 종목코드
-     * @return 건수
-     */
-    int existsBySrscd(@Param("srscd") String srscd);
 }

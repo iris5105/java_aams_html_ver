@@ -38,7 +38,6 @@ public interface Ja036Mapper {
 
     void callSrSyj0ig(Map<String, Object> params);
 
-    String selectCurrencyByNation(@Param("nationCd") String nationCd);
 
     Integer selectCalcDays(@Param("bfYmd") String bfYmd,
                            @Param("afYmd") String afYmd,

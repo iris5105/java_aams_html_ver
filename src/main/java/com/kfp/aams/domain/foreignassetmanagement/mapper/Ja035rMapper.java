@@ -22,9 +22,6 @@ public interface Ja035rMapper {
                    @Param("jmCd") String jmCd,
                    @Param("jasanGb") String jasanGb);
 
-    String selectCurrencyByNation(@Param("nationCd") String nationCd);
 
-    String selectNationByCurrency(@Param("currency") String currency);
 
-    String selectNationByStockGb(@Param("sebuCd") String sebuCd);
 }

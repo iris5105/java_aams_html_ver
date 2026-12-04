@@ -13,7 +13,5 @@ public interface Ja010bMapper {
 
     List<Ja010bMasterDto> selectJa010bMasterList(@Param("corpGr") String corpGr);
 
-    List<Ja010bDetailDto> selectJa010bDetailList(@Param("corpGr") String corpGr, @Param("fundCd") String fundCd);
-
     List<Ja010bIoDto> selectJa010bIoList(@Param("corpGr") String corpGr, @Param("fundCd") String fundCd);
 }

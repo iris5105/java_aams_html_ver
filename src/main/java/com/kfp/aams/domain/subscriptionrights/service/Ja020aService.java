@@ -6,6 +6,7 @@ import com.kfp.aams.domain.subscriptionrights.dto.Ja020aT4aDto;
 import com.kfp.aams.domain.subscriptionrights.dto.Ja020aT4bDto;
 import com.kfp.aams.domain.subscriptionrights.dto.Ja020aT5Dto;
 import com.kfp.aams.domain.subscriptionrights.mapper.Ja020aMapper;
+import com.kfp.aams.domain.subscriptionrights.repository.Sjg1fcRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -25,6 +26,7 @@ public class Ja020aService {
 
     private final Ja020aMapper ja020aMapper;
     private final WorkDateService workDateService;
+    private final Sjg1fcRepository sjg1fcRepository;
 
     /**
      * 회사그룹별 기준 작업일자 조회 (SZX0AA.HYUN_YMD 연동)
@@ -81,7 +83,7 @@ public class Ja020aService {
             throw new IllegalArgumentException("삭제할 종목의 관리번호(jcJoin)가 없습니다.");
         }
 
-        int count = ja020aMapper.countSjg1fc(jcJoin.trim());
+        long count = sjg1fcRepository.countByJcJoin(jcJoin.trim());
         if (count > 0) {
             throw new IllegalStateException("해당 종목으로 신청/청약된 펀드 내역이 " + count + "건 존재하여 삭제할 수 없습니다.");
         }

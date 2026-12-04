@@ -24,9 +24,6 @@ public interface Ja040bMapper {
                                            @Param("jmSeq") BigDecimal jmSeq,
                                            @Param("ymd") String ymd);
 
-    List<Map<String, Object>> selectDefaultSubFunds(@Param("corpGr") String corpGr,
-                                                    @Param("mcCode") String mcCode);
-
     Map<String, Object> selectTjt0aaDistribution(@Param("corpGr") String corpGr,
                                                  @Param("ymd") String ymd,
                                                  @Param("fundCd") String fundCd,

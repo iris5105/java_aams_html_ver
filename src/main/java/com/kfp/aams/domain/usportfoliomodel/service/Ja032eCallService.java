@@ -1,7 +1,9 @@
 package com.kfp.aams.domain.usportfoliomodel.service;
 
 import com.kfp.aams.domain.usportfoliomodel.dto.*;
+import com.kfp.aams.domain.usportfoliomodel.entity.Szx0gr;
 import com.kfp.aams.domain.usportfoliomodel.mapper.Ja032eCallMapper;
+import com.kfp.aams.domain.usportfoliomodel.repository.Szx0grRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -21,6 +23,7 @@ import java.util.*;
 public class Ja032eCallService {
 
     private final Ja032eCallMapper ja032eCallMapper;
+    private final Szx0grRepository szx0grRepository;
 
     /**
      * 1. 펀드/포트 목록 조회 (d_ja032e1_call)
@@ -75,8 +78,9 @@ public class Ja032eCallService {
      */
     public String getTtTitle(String tt) {
         if (tt == null || tt.isBlank()) return "";
-        String title = ja032eCallMapper.selectTtTitle(tt.trim());
-        return title != null ? title : "";
+        return szx0grRepository.findFirstByGrCdAndSebuCd("TT", tt.trim())
+                .map(Szx0gr::getSebuCdEfnm)
+                .orElse("");
     }
 
     /**

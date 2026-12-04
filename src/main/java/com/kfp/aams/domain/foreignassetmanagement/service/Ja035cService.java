@@ -1,7 +1,11 @@
 package com.kfp.aams.domain.foreignassetmanagement.service;
 
 import com.kfp.aams.domain.foreignassetmanagement.dto.Ja035cDto;
+import com.kfp.aams.domain.foreignassetmanagement.entity.Szx2mm;
 import com.kfp.aams.domain.foreignassetmanagement.mapper.Ja035cMapper;
+import com.kfp.aams.domain.foreignassetmanagement.repository.Szx2mmRepository;
+import com.kfp.aams.domain.usportfoliomodel.entity.Syx2mm;
+import com.kfp.aams.domain.usportfoliomodel.repository.Syx2mmRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,6 +17,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class Ja035cService {
     private final Ja035cMapper mapper;
+    private final Syx2mmRepository syx2mmRepository;
+    private final Szx2mmRepository szx2mmRepository;
 
     @Transactional(readOnly = true)
     public List<Ja035cDto> getList(String corpGr, String ymd, String trCd) {
@@ -31,12 +37,16 @@ public class Ja035cService {
 
     @Transactional(readOnly = true)
     public String getTrusteeCurrency(String corpGr, String trustee) {
-        return mapper.selectTrusteeCurrency(corpGr, trustee);
+        return syx2mmRepository.findFirstByCorpGrAndTrustee(corpGr, trustee)
+                .map(Syx2mm::getCurrency)
+                .orElse(null);
     }
 
     @Transactional(readOnly = true)
     public String getTrusteeBankCurrency(String corpGr, String trustee) {
-        return mapper.selectTrusteeBankCurrency(corpGr, trustee);
+        return szx2mmRepository.findFirstByCorpGrAndTrCoCd(corpGr, trustee)
+                .map(Szx2mm::getBankCd)
+                .orElse(null);
     }
 
     @Transactional

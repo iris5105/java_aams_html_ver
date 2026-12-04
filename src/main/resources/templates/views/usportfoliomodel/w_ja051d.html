@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<!--
+    W_JA051D: 자료교환용 테이블 SELECT 문 관리 (w_winpage)
+    PowerBuilder 원본:
+      - w_ja051d.srw (eb_direct_retrieve = true)
+      - dw_list: d_ja051d1.srd (TABLE_CONV + FTP_INFO)
+      - 우측 상단(70%): SELECT SQL 에디터 (mle_select) + SQL정리 버튼
+      - 우측 하단(30%): HEADER 에디터 (mle_head)
+-->
+<div class="view-container layout-split ja051d-container layout-mobile-stack-container"
+     th:fragment="ja051dView"
+     data-pgm-id="W_JA051D"
+     th:data-corp-gr="${corpGr}">
+
+    <style>
+        .ja051d-container .ja051d-editor-pane {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            min-height: 0;
+            overflow: hidden;
+        }
+        .ja051d-container .ja051d-sql-box {
+            flex: 7;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            background: #ffffff;
+            overflow: hidden;
+        }
+        .ja051d-container .ja051d-head-box {
+            flex: 3;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            background: #ffffff;
+            overflow: hidden;
+        }
+        .ja051d-container .ja051d-textarea {
+            flex: 1;
+            width: 100%;
+            border: none;
+            resize: none;
+            padding: 10px 12px;
+            font-family: 'D2Coding', 'Consolas', monospace;
+            font-size: 13px;
+            line-height: 1.5;
+            background-color: #f0ffff;
+            color: #0f172a;
+            outline: none;
+            box-sizing: border-box;
+        }
+        .ja051d-container .ja051d-pane-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+    </style>
+
+    <!-- 1. 상단 공통 툴바 -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- 2. 메인 좌우 분할 레이아웃 (좌: 테이블 목록 d_ja051d1, 우: SELECT SQL / HEADER 에디터) -->
+    <div class="layout-split-h split-body layout-mobile-stack" data-split-key="W_JA051D" data-default-ratio="45:55">
+        <!-- 좌측 마스터 그리드 -->
+        <div class="pane-left left-pane aams-grid-frame-owner">
+            <div class="pane-header">
+                <span class="fw-bold small text-secondary"><i class="fa-solid fa-table me-1"></i> 자료교환 테이블 목록</span>
+            </div>
+            <div class="pane-body">
+                <div id="ja051d-grid" class="tabulator-aams-grid"></div>
+            </div>
+        </div>
+
+        <div class="split-gutter-h" aria-hidden="true"></div>
+
+        <!-- 우측 SELECT SQL / HEADER 에디터 -->
+        <div class="pane-right right-pane ja051d-editor-pane">
+            <div class="ja051d-sql-box">
+                <div class="pane-header ja051d-pane-header">
+                    <span class="fw-bold small text-secondary"><i class="fa-solid fa-code me-1"></i> SELECT SQL</span>
+                    <button type="button" class="t-btn btn-action" id="btnJa051dFormatSql" title="SQL 공백/줄바꿈 정리">
+                        <i class="fa-solid fa-wand-magic-sparkles"></i> SQL정리
+                    </button>
+                </div>
+                <textarea id="ja051dSelectSql" class="ja051d-textarea" spellcheck="false"></textarea>
+            </div>
+
+            <div class="ja051d-head-box">
+                <div class="pane-header">
+                    <span class="fw-bold small text-secondary"><i class="fa-solid fa-heading me-1"></i> HEADER</span>
+                </div>
+                <textarea id="ja051dHeaderNm" class="ja051d-textarea" spellcheck="false"></textarea>
+            </div>
+        </div>
+    </div>
+
+    <script th:inline="javascript">
+        (function () {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+            if (!pane) return;
+
+            const apiBase = '/api/usportfoliomodel/ja051d';
+            const gridEl = pane.querySelector('#ja051d-grid');
+            const sqlTextarea = pane.querySelector('#ja051dSelectSql');
+            const headTextarea = pane.querySelector('#ja051dHeaderNm');
+            const btnFormatSql = pane.querySelector('#btnJa051dFormatSql');
+
+            let grid = null;
+            let currentRow = null;
+            let sendGroupMap = {};
+
+            async function loadSendGroupOptions() {
+                if (typeof window.f_dddwctl !== 'function') return;
+                try {
+                    const list = await window.f_dddwctl('send_group', '', '', 1, '');
+                    const map = {};
+                    (Array.isArray(list) ? list : []).forEach(function (item) {
+                        if (item && item.code !== undefined && item.code !== null && item.code !== '') {
+                            map[String(item.code)] = item.name || String(item.code);
+                        }
+                    });
+                    if (Object.keys(map).length > 0) {
+                        sendGroupMap = map;
+                    }
+                } catch (e) {
+                    console.warn('[W_JA051D] send_group dddw error:', e);
+                }
+            }
+
+            function markRowUpdated(row) {
+                if (!row) return;
+                const d = row.getData();
+                if (!d) return;
+                if (!d.isNew) {
+                    row.update({ isUpdated: true, rowStatus: 'U' });
+                }
+            }
+
+            function selectEditorRow(row) {
+                currentRow = row;
+                if (!row) {
+                    if (sqlTextarea) sqlTextarea.value = '';
+                    if (headTextarea) headTextarea.value = '';
+                    return;
+                }
+                const d = row.getData() || {};
+                if (sqlTextarea) sqlTextarea.value = d.selectSql || '';
+                if (headTextarea) headTextarea.value = d.headerNm || '';
+            }
+
+            function initGrid() {
+                if (!gridEl || typeof Tabulator === 'undefined') return;
+
+                grid = new Tabulator(gridEl, {
+                    layout: "fitDataFill",
+                    height: "100%",
+                    selectableRows: 1,
+                    placeholder: "조회된 테이블 설정 내역이 없습니다.",
+                    columns: [
+                        {
+                            title: "No.",
+                            field: "fseq",
+                            width: 50,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            headerSort: false,
+                            formatter: function (cell) {
+                                return cell.getRow().getPosition(true);
+                            }
+                        },
+                        {
+                            title: "주문자료<br>전송그룹",
+                            field: "sendGroup",
+                            width: 120,
+                            headerHozAlign: "center",
+                            editor: "list",
+                            editorParams: function () {
+                                return { values: sendGroupMap };
+                            },
+                            formatter: function (cell) {
+                                const v = cell.getValue();
+                                const row = cell.getRow();
+                                const rows = grid.getRows();
+                                const idx = rows.indexOf(row);
+                                if (idx > 0) {
+                                    const prevRow = rows[idx - 1];
+                                    const prevData = prevRow ? prevRow.getData() : null;
+                                    if (prevData && (prevData.sendGroup || '') === (v || '')) {
+                                        return '';
+                                    }
+                                }
+                                return sendGroupMap[v] || v || '';
+                            },
+                            cellClick: function (e, cell) {
+                                if (typeof window.aamsCellEdit === 'function') window.aamsCellEdit(e, cell);
+                            }
+                        },
+                        {
+                            title: "순번",
+                            field: "tableSeq",
+                            width: 68,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            editor: "number",
+                            editable: function (cell) {
+                                const d = cell.getRow().getData();
+                                return !!(d && d.isNew);
+                            },
+                            formatter: function (cell) {
+                                const v = cell.getValue();
+                                if (v === null || v === undefined || v === '') return '';
+                                return String(v).padStart(5, '0');
+                            },
+                            cellClick: function (e, cell) {
+                                if (cell.getRow().getData().isNew && typeof window.aamsCellEdit === 'function') {
+                                    window.aamsCellEdit(e, cell);
+                                }
+                            }
+                        },
+                        {
+                            title: "파일내용",
+                            field: "cmnt",
+                            width: 190,
+                            headerHozAlign: "center",
+                            editor: "input",
+                            cellClick: function (e, cell) {
+                                if (typeof window.aamsCellEdit === 'function') window.aamsCellEdit(e, cell);
+                            }
+                        },
+                        {
+                            title: "조회 TABLE",
+                            field: "selectTable",
+                            width: 125,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            editor: "input",
+                            cellClick: function (e, cell) {
+                                if (typeof window.aamsCellEdit === 'function') window.aamsCellEdit(e, cell);
+                            }
+                        },
+                        {
+                            title: "공통<br>자료",
+                            field: "fileCopy",
+                            width: 65,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            formatter: function (cell) {
+                                const checked = String(cell.getValue() || '') === '1' ? 'checked' : '';
+                                return '<input type="checkbox" class="form-check-input aams-grid-checkbox" ' + checked + ' />';
+                            },
+                            cellClick: function (e, cell) {
+                                e.stopPropagation();
+                                const row = cell.getRow();
+                                const d = row.getData();
+                                const nextVal = String(d.fileCopy || '') === '1' ? '0' : '1';
+                                row.update({
+                                    fileCopy: nextVal,
+                                    isUpdated: !d.isNew,
+                                    rowStatus: d.isNew ? 'C' : 'U'
+                                });
+                            }
+                        }
+                    ]
+                });
+
+                grid.on("rowClick", function (e, row) {
+                    row.select();
+                    selectEditorRow(row);
+                });
+
+                grid.on("cellEdited", function (cell) {
+                    const row = cell.getRow();
+                    const field = cell.getField();
+                    if (field === 'selectTable') {
+                        row.update({ selectTable: String(cell.getValue() || '').toUpperCase() });
+                    }
+                    markRowUpdated(row);
+                    if (field === 'sendGroup') {
+                        grid.getRows().forEach(function (r) {
+                            const c = r.getCell('sendGroup');
+                            if (c) c.checkHeight();
+                            r.reformat();
+                        });
+                    }
+                });
+            }
+
+            if (sqlTextarea) {
+                sqlTextarea.addEventListener('input', function () {
+                    if (!currentRow) return;
+                    const d = currentRow.getData();
+                    currentRow.update({
+                        selectSql: sqlTextarea.value,
+                        isUpdated: !d.isNew,
+                        rowStatus: d.isNew ? 'C' : 'U'
+                    });
+                });
+            }
+
+            if (headTextarea) {
+                headTextarea.addEventListener('input', function () {
+                    if (!currentRow) return;
+                    const d = currentRow.getData();
+                    currentRow.update({
+                        headerNm: headTextarea.value,
+                        isUpdated: !d.isNew,
+                        rowStatus: d.isNew ? 'C' : 'U'
+                    });
+                });
+            }
+
+            if (btnFormatSql) {
+                btnFormatSql.addEventListener('click', function () {
+                    if (!sqlTextarea || !currentRow) return;
+                    const formatted = sqlTextarea.value
+                        .replace(/\r\n/g, '\n')
+                        .split('\n')
+                        .map(function (line) { return line.replace(/\s+$/g, ''); })
+                        .join('\n')
+                        .trim();
+                    sqlTextarea.value = formatted;
+                    const d = currentRow.getData();
+                    currentRow.update({
+                        selectSql: formatted,
+                        isUpdated: !d.isNew,
+                        rowStatus: d.isNew ? 'C' : 'U'
+                    });
+                    if (typeof showToast === 'function') showToast('SQL이 정리되었습니다.', 'info');
+                });
+            }
+
+            async function loadData() {
+                if (!grid) return;
+                selectEditorRow(null);
+                try {
+                    const res = await fetch(apiBase + '/list');
+                    if (!res.ok) {
+                        if (typeof showToast === 'function') showToast('조회에 실패했습니다.', 'error');
+                        return;
+                    }
+                    const rows = await res.json();
+                    await grid.setData(Array.isArray(rows) ? rows : []);
+                    const firstRow = grid.getRows()[0];
+                    if (firstRow) {
+                        firstRow.select();
+                        selectEditorRow(firstRow);
+                    }
+                } catch (e) {
+                    console.error('[W_JA051D] loadData error:', e);
+                    if (typeof showToast === 'function') showToast('조회 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            function addNewRow() {
+                if (!grid) return;
+                let maxSeq = 0;
+                grid.getRows().forEach(function (r) {
+                    const seq = Number(r.getData().tableSeq) || 0;
+                    if (seq > maxSeq) maxSeq = seq;
+                });
+
+                const newRow = {
+                    tableNm: 'FII',
+                    tableSeq: maxSeq + 1,
+                    selectSql: '',
+                    selectTable: '',
+                    headerNm: '',
+                    cmnt: '',
+                    fileCopy: '0',
+                    sendGroup: 'H2O01',
+                    isNew: true,
+                    isUpdated: false,
+                    isDeleted: false,
+                    rowStatus: 'C'
+                };
+                grid.addRow(newRow, false).then(function (row) {
+                    if (row) {
+                        row.select();
+                        selectEditorRow(row);
+                    }
+                });
+            }
+
+            function deleteSelectedRow() {
+                if (!grid) return;
+                const selected = grid.getSelectedRows();
+                if (!selected || selected.length === 0) {
+                    if (typeof showToast === 'function') showToast('삭제할 행을 선택하세요.', 'warning');
+                    return;
+                }
+                const row = selected[0];
+                const d = row.getData();
+                if (!d) return;
+                if (d.isNew) {
+                    row.delete();
+                } else {
+                    row.update({ isDeleted: true, rowStatus: 'D' });
+                    row.getElement().style.display = 'none';
+                }
+                if (currentRow === row) {
+                    selectEditorRow(null);
+                }
+            }
+
+            async function saveData() {
+                if (!grid) return;
+                const changedRows = grid.getData().filter(function (d) {
+                    return d && (d.isNew || d.isUpdated || d.isDeleted);
+                });
+                if (changedRows.length === 0) {
+                    if (typeof showToast === 'function') showToast('변경된 내역이 없습니다.', 'info');
+                    return;
+                }
+
+                try {
+                    const res = await fetch(apiBase + '/save', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(changedRows)
+                    });
+                    const body = await res.json();
+                    if (!res.ok || !body.success) {
+                        if (typeof showToast === 'function') showToast(body.error || '저장에 실패했습니다.', 'error');
+                        return;
+                    }
+                    if (typeof showToast === 'function') showToast(body.message || '저장되었습니다.', 'success');
+                    await loadData();
+                } catch (e) {
+                    console.error('[W_JA051D] saveData error:', e);
+                    if (typeof showToast === 'function') showToast('저장 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            pane.onSearch = function () {
+                loadData();
+            };
+
+            pane.onInput = function () {
+                addNewRow();
+            };
+
+            pane.onDelete = function () {
+                deleteSelectedRow();
+            };
+
+            pane.onSave = function () {
+                saveData();
+            };
+
+            pane.onExcel = function () {
+                if (grid) {
+                    grid.download("xlsx", "자료교환_테이블_SELECT_관리.xlsx", { sheetName: "TABLE_CONV" });
+                }
+            };
+
+            pane.onRefresh = pane.onClear = function () {
+                loadData();
+                if (typeof showToast === 'function') {
+                    showToast('화면이 초기화되었습니다.', 'info');
+                }
+            };
+
+            // 초기화 및 진입 시 자동 조회 (w_ja051d.srw: eb_direct_retrieve = true)
+            initGrid();
+            loadSendGroupOptions().then(function () {
+                loadData();
+            });
+        })();
+    </script>
+</div>
+</html>

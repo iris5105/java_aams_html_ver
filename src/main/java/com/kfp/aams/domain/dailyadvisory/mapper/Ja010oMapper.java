@@ -19,9 +19,4 @@ public interface Ja010oMapper {
     List<Ja010oMasterDto> selectJa010oList(@Param("corpGr") String corpGr, 
                                           @Param("ymd") java.time.LocalDate ymd, 
                                           @Param("fundCd") String fundCd);
-
-    /**
-     * 펀드 선택 목록 조회 (corpGr 기준 유효 펀드 목록)
-     */
-    List<Map<String, Object>> selectFundList(@Param("corpGr") String corpGr);
 }

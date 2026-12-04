@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<!--
+    W_JA050E: 기준가격 명세표 (wt_vertole)
+    PowerBuilder 원본:
+      - w_ja050e.srw (eb_direct_retrieve = true)
+      - dw_c: dc_ymd (영업일자)
+      - dw_list: d_ja050e1.srd (증권사 목록 + '%' 전체 행)
+      - ole_rd: rd_ja050e.mrd
+-->
+<div class="view-container layout-split ja050e-container layout-mobile-stack-container"
+     th:fragment="ja050eView"
+     data-pgm-id="W_JA050E"
+     th:data-corp-gr="${corpGr}">
+
+    <!-- 1. 상단 공통 툴바 -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- 2. 상단 필터 바 (dc_ymd) -->
+    <div class="filter-bar">
+        <div class="filter-left">
+            <div th:replace="~{fragments/filter/dc_ymd :: filter(label='영업일자')}"></div>
+        </div>
+    </div>
+
+    <!-- 3. 메인 좌우 분할 레이아웃 (좌: 증권사 목록 d_ja050e1, 우: MRD 리포트 뷰어 rd_ja050e.mrd) -->
+    <div class="layout-split-h split-body layout-mobile-stack" data-split-key="W_JA050E" data-default-ratio="30:70">
+        <!-- 좌측 마스터 그리드 -->
+        <div class="pane-left left-pane aams-grid-frame-owner">
+            <div class="pane-body">
+                <div id="ja050e-grid" class="tabulator-aams-grid"></div>
+            </div>
+        </div>
+
+        <div class="split-gutter-h" aria-hidden="true"></div>
+
+        <!-- 우측 리포트 뷰어 -->
+        <div th:replace="~{fragments/report/report_viewer :: reportViewerPane('기준가격 명세표', '조회 중...')}"></div>
+    </div>
+
+    <!-- 모바일 리포트 팝업 모달 -->
+    <div th:replace="~{fragments/report/report_viewer :: reportMobileModal('ja050eReportMobileModal', '기준가격 명세표')}"></div>
+
+    <script th:inline="javascript">
+        (function () {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+            if (!pane) return;
+
+            const serverCorpGr = /*[[${corpGr}]]*/ '';
+            const apiBase = '/api/usportfoliomodel/ja050e';
+            const gridEl = pane.querySelector('#ja050e-grid');
+
+            let grid = null;
+            let lastLoadedMasterKey = null;
+            let currentSelectedRowData = null;
+
+            function getCorpGr() {
+                if (typeof window.resolveCorpGr === 'function') {
+                    return window.resolveCorpGr(pane, serverCorpGr);
+                }
+                return (pane.getAttribute('data-corp-gr') || serverCorpGr || '').trim();
+            }
+
+            function getYmd(fmt) {
+                if (typeof window.getFilterYmd === 'function') {
+                    return window.getFilterYmd(pane, fmt || 'YYYYMMDD');
+                }
+                const el = pane.querySelector('#filterYmd, input[data-field="ymd"], .aams-calendar-input');
+                const val = el ? (el.value || '') : '';
+                if (!val) return '';
+                if (fmt === 'YYYY.MM.DD') return val.replace(/-/g, '.');
+                return val.replace(/[-.]/g, '');
+            }
+
+            const reportViewer = (window.AamsReport && typeof window.AamsReport.bindViewer === 'function')
+                ? window.AamsReport.bindViewer(pane, {
+                    reportFile: 'rd_ja050e.mrd',
+                    modalId: 'ja050eReportMobileModal',
+                    zoom: '120',
+                    getCorpGr: function () {
+                        return getCorpGr();
+                    },
+                    buildParams: function (data) {
+                        const dotYmd = getYmd('YYYY.MM.DD');
+                        const mgCd = (data && data.mgCd) ? data.mgCd : '%';
+                        const trCoNm = (data && data.trCoNm) ? data.trCoNm : '';
+                        const titlePrefix = (mgCd === '%') ? '' : (trCoNm + ' ');
+                        return {
+                            ymd: dotYmd,
+                            mg_cd: mgCd,
+                            title: titlePrefix + '기준가격 명세표',
+                            dt: '( 영업일자 : ' + dotYmd + ' )'
+                        };
+                    },
+                    getTitle: function (data) {
+                        const mgCd = (data && data.mgCd) ? data.mgCd : '%';
+                        const trCoNm = (data && data.trCoNm) ? data.trCoNm : '전체';
+                        return (mgCd === '%' ? '전체' : trCoNm) + ' 기준가격 명세표';
+                    },
+                    getStatus: function () {
+                        return '영업일자: ' + getYmd('YYYY.MM.DD');
+                    },
+                    getDownloadName: function (data) {
+                        const mgCd = (data && data.mgCd) ? data.mgCd : '%';
+                        const invalidFileChars = new RegExp('[\\\\/:*?"<>|]', 'g');
+                        const safeNm = ((data && data.trCoNm) ? data.trCoNm : '전체').trim().replace(invalidFileChars, '_');
+                        return getYmd('YYYYMMDD') + '_기준가격명세표_' + (mgCd === '%' ? '전체' : safeNm);
+                    }
+                })
+                : null;
+
+            function syncDetail(row, isUserClick) {
+                if (!row) return;
+                const data = row.getData ? row.getData() : null;
+                if (!data) return;
+
+                currentSelectedRowData = data;
+                const currentKey = getCorpGr() + '_' + getYmd('YYYYMMDD') + '_' + (data.mgCd || '');
+
+                const isMobile = window.AamsReport && typeof window.AamsReport.isMobileView === 'function'
+                    ? window.AamsReport.isMobileView(pane)
+                    : (window.innerWidth <= 876);
+
+                if (isMobile) {
+                    if (isUserClick && reportViewer) {
+                        reportViewer.openMobile(data);
+                    }
+                    return;
+                }
+
+                if (lastLoadedMasterKey === currentKey) return;
+                lastLoadedMasterKey = currentKey;
+
+                if (reportViewer) {
+                    reportViewer.loadPreview(data);
+                }
+            }
+
+            function initGrid() {
+                if (!gridEl || typeof Tabulator === 'undefined') return;
+
+                grid = new Tabulator(gridEl, {
+                    layout: "fitDataFill",
+                    height: "100%",
+                    selectableRows: 1,
+                    placeholder: "조회된 증권사가 없습니다.",
+                    columns: [
+                        {
+                            title: "No.",
+                            field: "fseq",
+                            width: 52,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            headerSort: false,
+                            formatter: function (cell) {
+                                return cell.getRow().getPosition(true);
+                            }
+                        },
+                        {
+                            title: "증권사",
+                            field: "mgCd",
+                            width: 85,
+                            hozAlign: "center",
+                            headerHozAlign: "center"
+                        },
+                        {
+                            title: "증권사명",
+                            field: "trCoNm",
+                            width: 190,
+                            minWidth: 140,
+                            headerHozAlign: "center"
+                        }
+                    ]
+                });
+
+                grid.on("rowClick", function (e, row) {
+                    row.select();
+                    syncDetail(row, true);
+                });
+            }
+
+            async function loadData() {
+                if (!grid) return;
+                const cg = getCorpGr();
+                const ymd = getYmd('YYYYMMDD');
+                if (!cg || !ymd) return;
+
+                lastLoadedMasterKey = null;
+                currentSelectedRowData = null;
+
+                try {
+                    const params = new URLSearchParams({ corpGr: cg, ymd: ymd });
+                    const res = await fetch(apiBase + '/list?' + params.toString());
+                    if (!res.ok) {
+                        if (typeof showToast === 'function') showToast('조회에 실패했습니다.', 'error');
+                        return;
+                    }
+                    const rows = await res.json();
+                    await grid.setData(Array.isArray(rows) ? rows : []);
+
+                    const isMobile = window.AamsReport && typeof window.AamsReport.isMobileView === 'function'
+                        ? window.AamsReport.isMobileView(pane)
+                        : (window.innerWidth <= 876);
+
+                    if (!isMobile) {
+                        const firstRow = grid.getRows()[0];
+                        if (firstRow) {
+                            firstRow.select();
+                            syncDetail(firstRow, false);
+                        }
+                    }
+                } catch (e) {
+                    console.error('[W_JA050E] loadData error:', e);
+                    if (typeof showToast === 'function') showToast('조회 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            pane.onSearch = function () {
+                loadData();
+            };
+
+            pane.onExcel = function () {
+                if (reportViewer && currentSelectedRowData) {
+                    reportViewer.exportFormat('excel');
+                } else if (grid) {
+                    grid.download("xlsx", "기준가격명세표_" + getYmd('YYYYMMDD') + ".xlsx", { sheetName: "증권사목록" });
+                }
+            };
+
+            pane.onRefresh = pane.onClear = function () {
+                if (grid) grid.clearData();
+                lastLoadedMasterKey = null;
+                currentSelectedRowData = null;
+                loadData();
+                if (typeof showToast === 'function') {
+                    showToast('화면이 초기화되었습니다.', 'info');
+                }
+            };
+
+            pane.onCorpGrChange = function (newCorpGr) {
+                pane.setAttribute('data-corp-gr', newCorpGr || '');
+                lastLoadedMasterKey = null;
+                loadData();
+            };
+
+            // 초기화 및 진입 시 자동 조회 (w_ja050e.srw: eb_direct_retrieve = true)
+            initGrid();
+            loadData();
+        })();
+    </script>
+</div>
+</html>

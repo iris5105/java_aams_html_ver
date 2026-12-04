@@ -2,6 +2,7 @@ package com.kfp.aams.domain.foreignassetmanagement.service;
 
 import com.kfp.aams.domain.foreignassetmanagement.dto.Ja036jDto;
 import com.kfp.aams.domain.foreignassetmanagement.mapper.Ja036jMapper;
+import com.kfp.aams.domain.usportfoliomodel.repository.Sym0yaRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,6 +13,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class Ja036jService {
     private final Ja036jMapper ja036jMapper;
+    private final Sym0yaRepository sym0yaRepository;
 
     @Transactional(readOnly = true)
     public List<Ja036jDto> getList(String corpGr, String ymd, String jasanGb) {
@@ -34,7 +36,7 @@ public class Ja036jService {
             }
             if (Boolean.TRUE.equals(row.getIsNew()) || Boolean.TRUE.equals(row.getIsUpdated())
                     || "C".equalsIgnoreCase(row.getRowStatus()) || "U".equalsIgnoreCase(row.getRowStatus())) {
-                if (ja036jMapper.selectSecurityCode(corpGr.trim(), yjCd, normalizedJasanGb) == null) {
+                if (sym0yaRepository.findFirstByCorpGrAndJmCdAndJasanGb(corpGr.trim(), yjCd, normalizedJasanGb).isEmpty()) {
                     throw new IllegalArgumentException("자산분류에 맞는 종목코드를 확인하십시오: " + yjCd);
                 }
                 row.setCorpGr(corpGr.trim());

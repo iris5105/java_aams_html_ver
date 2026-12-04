@@ -3,6 +3,7 @@ package com.kfp.aams.domain.assetmanagement.service;
 import com.kfp.aams.domain.assetmanagement.dto.Ja031jDto;
 import com.kfp.aams.domain.assetmanagement.dto.Ja031jGa191Dto;
 import com.kfp.aams.domain.assetmanagement.mapper.Ja031jMapper;
+import com.kfp.aams.domain.assetmanagement.repository.GaRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.*;
@@ -22,13 +23,14 @@ import java.util.Map;
 public class Ja031jService {
 
     private final Ja031jMapper ja031jMapper;
+    private final GaRepository gaRepository;
 
     /**
      * GA 테이블 자료 건수 확인
      */
     public int checkData(String corpGr, String ym) {
         String cleanYm = ym.replaceAll("[^0-9]", "").trim();
-        return ja031jMapper.countGaData(corpGr.trim(), cleanYm);
+        return gaRepository.countByCorpGrAndYm(corpGr.trim(), cleanYm);
     }
 
     /**
@@ -48,7 +50,7 @@ public class Ja031jService {
             ja031jMapper.callSrJa031j(params);
             log.info("[Ja031jService] SR_JA031J 프로시저 호출 완료");
 
-            int count = ja031jMapper.countGaData(corpGr.trim(), cleanYm);
+            int count = gaRepository.countByCorpGrAndYm(corpGr.trim(), cleanYm);
             result.put("success", true);
             result.put("message", cleanYm + " 기준 금감원 보고서 자료 생성이 완료되었습니다. (" + count + "건)");
             result.put("count", count);

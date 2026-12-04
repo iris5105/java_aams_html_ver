@@ -12,10 +12,6 @@ public interface Ja031bMapper {
 
     List<Ja031bDto> selectActiveTradeCompanies(@Param("corpGr") String corpGr);
 
-    int existsRow(@Param("corpGr") String corpGr,
-                  @Param("grCd") String grCd,
-                  @Param("sebuCd") String sebuCd);
-
     int insert(Ja031bDto dto);
 
     int update(Ja031bDto dto);

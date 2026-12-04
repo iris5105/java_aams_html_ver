@@ -21,9 +21,6 @@ public interface Ja035Mapper {
                                   @Param("offset") int offset,
                                   @Param("limit") int limit);
 
-    long selectTotalCount(@Param("corpGr") String corpGr,
-                          @Param("jasanGb") String jasanGb,
-                          @Param("keyword") String keyword);
 
     int insertItem(Ja035Dto item);
 
@@ -33,9 +30,6 @@ public interface Ja035Mapper {
                    @Param("jmCd") String jmCd,
                    @Param("jasanGb") String jasanGb);
 
-    String selectCurrencyByNation(@Param("nationCd") String nationCd);
 
-    String selectNationByCurrency(@Param("currency") String currency);
 
-    String selectNationByStockGb(@Param("sebuCd") String sebuCd);
 }

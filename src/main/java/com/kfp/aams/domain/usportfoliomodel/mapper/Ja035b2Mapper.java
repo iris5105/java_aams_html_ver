@@ -16,11 +16,6 @@ public interface Ja035b2Mapper {
     List<Ja035b2Dto> selectList(@Param("corpGr") String corpGr, @Param("ymd") String ymd);
 
     /**
-     * 종목 정보 단건 조회 (SYM0YA)
-     */
-    Map<String, Object> selectItemInfo(@Param("corpGr") String corpGr, @Param("jmCd") String jmCd);
-
-    /**
      * 해당 일자 최대 TR_SEQ 조회
      */
     Long selectMaxTrSeq(@Param("corpGr") String corpGr, @Param("ymd") String ymd);

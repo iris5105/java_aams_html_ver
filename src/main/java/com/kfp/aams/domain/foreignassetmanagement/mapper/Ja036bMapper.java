@@ -17,8 +17,6 @@ public interface Ja036bMapper {
 
     List<String> selectHighlightDates(@Param("corpGr") String corpGr);
 
-    String selectDefaultGyuljeJmCd(@Param("corpGr") String corpGr,
-                                   @Param("currency") String currency);
 
     int updateSyt0ygPyunga(Ja036bDto dto);
 

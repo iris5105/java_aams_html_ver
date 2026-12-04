@@ -14,9 +14,6 @@ public interface Ja031cMapper {
     List<String> selectHighlightDates(@Param("corpGr") String corpGr);
     int selectMaxSequence(@Param("corpGr") String corpGr, @Param("trYmd") LocalDate trYmd,
                           @Param("trCd") String trCd);
-    int existsRow(@Param("corpGr") String corpGr, @Param("trYmd") LocalDate trYmd,
-                  @Param("trCd") String trCd, @Param("fundCd") String fundCd,
-                  @Param("trSeqNo") Integer trSeqNo);
     int insert(Ja031cDto dto);
     int update(Ja031cDto dto);
     int delete(Ja031cDto dto);
