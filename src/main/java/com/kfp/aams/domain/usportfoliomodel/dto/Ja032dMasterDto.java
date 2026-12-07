@@ -13,6 +13,7 @@ public class Ja032dMasterDto implements Serializable {
     private String url;
     private String snm;
     private String dt;
+    private String trYmd;
     private String tablename;
     private String subtable;
     private String qtable;
@@ -20,6 +21,7 @@ public class Ja032dMasterDto implements Serializable {
     private Long waitCnt;
     private Long okCnt;
     private Long errCnt;
+    private Long errCnt2;
 
     // CUD 상태 필드 (규정 02-3)
     private Boolean isNew;
@@ -60,6 +62,14 @@ public class Ja032dMasterDto implements Serializable {
 
     public void setDt(String dt) {
         this.dt = dt;
+    }
+
+    public String getTrYmd() {
+        return trYmd;
+    }
+
+    public void setTrYmd(String trYmd) {
+        this.trYmd = trYmd;
     }
 
     public String getTablename() {
@@ -148,5 +158,13 @@ public class Ja032dMasterDto implements Serializable {
 
     public void setRowStatus(String rowStatus) {
         this.rowStatus = rowStatus;
+    }
+
+    public Long getErrCnt2() {
+        return errCnt2;
+    }
+
+    public void setErrCnt2(Long errCnt2) {
+        this.errCnt2 = errCnt2;
     }
 }

@@ -30,6 +30,7 @@ public class Ja032dDetailDto implements Serializable {
     private String key1;
     private String key2;
     private BigDecimal num1;
+    private String rtCd;
 
     // CUD 상태 필드 (규정 02-3)
     private Boolean isNew;
@@ -231,4 +232,13 @@ public class Ja032dDetailDto implements Serializable {
     public void setRowStatus(String rowStatus) {
         this.rowStatus = rowStatus;
     }
+
+    public String getRtCd() {
+        return rtCd;
+    }
+
+    public void setRtCd(String rtCd) {
+        this.rtCd = rtCd;
+    }
+
 }
