@@ -36,6 +36,18 @@
         .szx0se-mobile-edit-trace { display: none; }
 
         @media (max-width: 876px) {
+            .szx0se-container .tabulator-cell .szx0se-mobile-dddw-select {
+                width: 100%;
+                height: 100%;
+                min-height: 28px;
+                border: 0;
+                border-radius: 0;
+                background: #fff;
+                color: inherit;
+                font: inherit;
+                text-align-last: center;
+            }
+
             /* Tabulator list는 body에 popup container를 만들고 기본 z-index가 10000이다.
                모바일 MDI/드롭다운 레이어(99999)보다 위에 표시해 목록이 가려지지 않게 한다. */
             .tabulator-popup-container {
@@ -363,6 +375,61 @@
                 return f_dddwctl.getOptions(dddwOptionsMap, dddwKey);
             }
 
+            // Android Chrome can blur the Tabulator list editor while it switches the
+            // visual viewport for a virtual keyboard. Use a native select only on
+            // mobile, so a DDDW selection never depends on an input focus or the
+            // Tabulator popup container remaining open.
+            function createSzx0seMobileDddwEditor(dddwKey) {
+                return function(cell, onRendered, success, cancel) {
+                    const select = document.createElement('select');
+                    const currentValue = String(cell.getValue() != null ? cell.getValue() : '');
+                    let completed = false;
+
+                    select.className = 'szx0se-mobile-dddw-select';
+                    select.setAttribute('aria-label', cell.getColumn().getDefinition().title || dddwKey);
+
+                    const emptyOption = document.createElement('option');
+                    emptyOption.value = '';
+                    emptyOption.textContent = '선택';
+                    select.appendChild(emptyOption);
+
+                    getDddwOptions(dddwKey).forEach(option => {
+                        const item = document.createElement('option');
+                        const value = String(option.value != null ? option.value : option.code || '');
+                        const label = String(option.label != null ? option.label : option.name || value);
+                        item.value = value;
+                        item.textContent = value ? value + ' | ' + label : label;
+                        item.selected = value === currentValue;
+                        select.appendChild(item);
+                    });
+
+                    if (!currentValue) emptyOption.selected = true;
+
+                    select.addEventListener('change', () => {
+                        if (completed) return;
+                        completed = true;
+                        success(select.value);
+                    });
+
+                    onRendered(() => {
+                        select.focus({ preventScroll: true });
+
+                        // showPicker is supported by current Android Chrome. If it is
+                        // unavailable or blocked outside a user gesture, the visible
+                        // select remains available for the next tap.
+                        if (typeof select.showPicker === 'function') {
+                            try {
+                                select.showPicker();
+                            } catch (ignored) {
+                                // Native picker availability varies by browser.
+                            }
+                        }
+                    });
+
+                    return select;
+                };
+            }
+
             function markRowUpdated(cell) {
                 const row = cell.getRow();
                 const data = row.getData();
@@ -425,7 +492,7 @@
                             hozAlign: "center", 
                             width: 85, 
                             formatter: cell => getDddwLabel('series_g1', cell.getValue()),
-                            editor: "list",
+                            editor: isMobile ? createSzx0seMobileDddwEditor('series_g1') : "list",
                             editorParams: {
                                 valuesLookup: () => getDddwOptions('series_g1'),
                                 autocomplete: false,
@@ -478,7 +545,7 @@
                             hozAlign: "center", 
                             width: 160, 
                             formatter: cell => getDddwLabel('gugan', cell.getValue()),
-                            editor: "list",
+                            editor: isMobile ? createSzx0seMobileDddwEditor('gugan') : "list",
                             editorParams: {
                                 valuesLookup: () => getDddwOptions('gugan'),
                                 autocomplete: false,
@@ -494,7 +561,7 @@
                             hozAlign: "center", 
                             width: 90, 
                             formatter: cell => getDddwLabel('ga', cell.getValue()),
-                            editor: "list",
+                            editor: isMobile ? createSzx0seMobileDddwEditor('ga') : "list",
                             editorParams: {
                                 valuesLookup: () => getDddwOptions('ga'),
                                 autocomplete: false,
@@ -549,7 +616,7 @@
                             hozAlign: "center", 
                             width: 90, 
                             formatter: cell => getDddwLabel('bm_gr', cell.getValue()),
-                            editor: "list",
+                            editor: isMobile ? createSzx0seMobileDddwEditor('bm_gr') : "list",
                             editorParams: {
                                 valuesLookup: () => getDddwOptions('bm_gr'),
                                 autocomplete: false,
