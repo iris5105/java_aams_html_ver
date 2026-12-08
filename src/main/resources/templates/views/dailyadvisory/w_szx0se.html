@@ -231,10 +231,12 @@
                     console.debug('[W_SZX0SE mobile edit trace]', traceLines[traceLines.length - 1]);
                 }
 
-                ['pointerdown', 'pointerup', 'click', 'focusin', 'focusout'].forEach(type => {
+                ['pointerdown', 'pointerup', 'click', 'focusin', 'focusout', 'beforeinput', 'input', 'keydown'].forEach(type => {
                     document.addEventListener(type, event => {
                         if (!isTraceTarget(event.target)) return;
-                        writeTrace(type, event);
+                        const inputType = event.inputType ? ' inputType=' + event.inputType : '';
+                        const key = event.key ? ' key=' + event.key : '';
+                        writeTrace(type, event, inputType + key);
                         if (type === 'focusout') {
                             setTimeout(() => writeTrace('focusout:after', event), 0);
                         }
@@ -247,6 +249,38 @@
                             'size=' + Math.round(window.visualViewport.width) + 'x' + Math.round(window.visualViewport.height));
                     });
                 }
+
+                // list popup은 grid 밖(document.body)에 생성될 수 있으므로, 실제 생성/표시와
+                // 항목 수를 별도로 기록한다. 이 observer는 focus나 이벤트 전파를 변경하지 않는다.
+                let lastListPopupState = '';
+                const listPopupObserver = new MutationObserver(mutations => {
+                    const changedList = mutations.some(mutation => {
+                        const target = mutation.target;
+                        if (target && target.nodeType === Node.ELEMENT_NODE
+                            && (target.matches('.tabulator-edit-list') || target.closest('.tabulator-edit-list'))) {
+                            return true;
+                        }
+                        return Array.from(mutation.addedNodes || []).some(node => node.nodeType === Node.ELEMENT_NODE
+                            && (node.matches('.tabulator-edit-list') || node.querySelector('.tabulator-edit-list')));
+                    });
+                    if (!changedList) return;
+
+                    const visibleList = Array.from(document.querySelectorAll('.tabulator-edit-list'))
+                        .find(list => list.offsetParent !== null);
+                    const popupState = visibleList
+                        ? 'open items=' + visibleList.querySelectorAll('.tabulator-edit-list-item').length
+                        : 'closed';
+                    if (popupState !== lastListPopupState) {
+                        lastListPopupState = popupState;
+                        writeTrace('listPopup', null, popupState);
+                    }
+                });
+                listPopupObserver.observe(document.body, {
+                    childList: true,
+                    subtree: true,
+                    attributes: true,
+                    attributeFilter: ['class', 'style']
+                });
 
                 gridSzx0se.on('cellEditing', cell => {
                     writeTrace('cellEditing', null, 'field=' + cell.getField());
@@ -292,10 +326,9 @@
                     // 모바일 가상 키보드가 컨테이너 높이를 바꿔도 편집 중 DOM을 다시 그리지 않는다.
                     autoResize: false,
                     selectableRows: isMobile ? false : 1,
-                    // Android에서는 click 후 비동기 editor focus가 키보드 호출 사용자 제스처로
-                    // 인정되지 않을 수 있다. 모바일은 Tabulator 셀 focus 이벤트에서 editor를 열어
-                    // 터치로 셀이 focus되는 같은 흐름에서 input focus가 실행되게 한다.
-                    editTriggerEvent: isMobile ? "focus" : "click",
+                    // list editor의 내부 input은 목록을 여는 포커스 앵커이며 텍스트 입력 대상이 아니다.
+                    // 모바일도 Tabulator 기본 click 흐름으로 목록을 열도록 유지한다.
+                    editTriggerEvent: "click",
                     preserveEditorFocusOnMobile: true,
                     tabulatorOnlyOnMobile: true,
                     placeholder: "<span>조회된 계좌관리그룹/상품그룹 데이터가 없습니다.</span>",
