@@ -37,6 +37,7 @@
             let cudManager = null;
             let deletedList = [];
             let isInitialized = false;
+            let isDddwRedrawPending = false;
 
             // DDDW Option Caches (Populated via ue_dddw_retrieve and f_dddwctl)
             let dddwOptionsMap = {
@@ -63,10 +64,28 @@
                     dddwOptionsMap.gugan = results.gugan || [];
                     dddwOptionsMap.ga = results.ga || [];
 
-                    if (gridSzx0se) {
-                        gridSzx0se.redraw(true);
-                    }
+                    refreshSzx0seDddwLabels();
                 });
+            }
+
+            // DDDW 비동기 수신 중 redraw가 실행되면 Tabulator가 편집 input을 교체하여
+            // 모바일 키보드와 포커스가 바로 해제된다. 편집 중에는 종료 시점까지 갱신을 보류한다.
+            function refreshSzx0seDddwLabels() {
+                if (!gridSzx0se) return;
+
+                const gridElement = gridSzx0se.element;
+                if (gridElement && gridElement.querySelector('.tabulator-cell.tabulator-editing')) {
+                    isDddwRedrawPending = true;
+                    return;
+                }
+
+                isDddwRedrawPending = false;
+                gridSzx0se.redraw(true);
+            }
+
+            function flushPendingSzx0seDddwRedraw() {
+                if (!isDddwRedrawPending) return;
+                refreshSzx0seDddwLabels();
             }
 
             function getDddwLabel(dddwKey, codeVal) {
@@ -272,6 +291,9 @@
 
                 cudManager = AamsCudManager.create(gridSzx0se);
 
+                gridSzx0se.on('cellEdited', flushPendingSzx0seDddwRedraw);
+                gridSzx0se.on('cellEditCancelled', flushPendingSzx0seDddwRedraw);
+
                 // 개발지침 규칙 8번 & 15번: setupTabulatorRowSelection 연결 (reportViewer가 없으므로 첫 행 자동 rowfocus)
                 if (typeof setupTabulatorRowSelection === 'function') {
                     setupTabulatorRowSelection(gridSzx0se);
@@ -450,7 +472,6 @@
                 if (isInitialized) return;
                 isInitialized = true;
                 initSzx0seGrid();
-                ue_dddw_retrieve();
 
                 // eb_direct_retrieve = true 명세 반영 자동 조회
                 setTimeout(() => {
