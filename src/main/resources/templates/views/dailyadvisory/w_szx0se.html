@@ -59,6 +59,9 @@
                 color: inherit;
                 font: inherit;
                 text-align: inherit;
+                line-height: 1.3;
+                resize: none;
+                overflow: hidden;
             }
 
             /* Tabulator list는 body에 popup container를 만들고 기본 z-index가 10000이다.
@@ -454,80 +457,35 @@
                 };
             }
 
-            // Tabulator's built-in input editor treats the Android keyboard's
-            // viewport-opening blur as an edit cancellation. This editor keeps the
-            // input alive only during that short keyboard-opening transition; a later
-            // blur caused by a deliberate tap outside the cell completes the edit.
+            // Android Chrome keeps a textarea focused through its virtual-keyboard
+            // transition, unlike the single-line input used by Tabulator's default
+            // editor. Do not force focus recovery here: repeatedly calling focus()
+            // causes the keyboard to open and close in a loop.
             function createSzx0seMobileInputEditor(config) {
                 const editorConfig = config || {};
 
                 return function(cell, onRendered, success, cancel) {
-                    const input = document.createElement('input');
-                    const visualViewport = window.visualViewport;
-                    const initialViewportHeight = visualViewport ? visualViewport.height : window.innerHeight;
-                    const renderedAt = Date.now();
-                    let keyboardResizeAt = 0;
+                    const input = document.createElement('textarea');
                     let completed = false;
-                    let restoreScheduled = false;
 
-                    input.type = editorConfig.type || 'text';
-                    input.inputMode = editorConfig.inputMode || (input.type === 'number' ? 'decimal' : 'text');
+                    input.rows = 1;
+                    input.wrap = 'off';
+                    input.inputMode = editorConfig.inputMode || 'text';
                     input.value = cell.getValue() != null ? String(cell.getValue()) : '';
                     input.className = 'szx0se-mobile-text-editor';
                     input.setAttribute('aria-label', cell.getColumn().getDefinition().title || '입력');
 
-                    function cleanUp() {
-                        window.removeEventListener('blur', handleWindowBlur, true);
-                        if (visualViewport) visualViewport.removeEventListener('resize', handleViewportResize, true);
-                    }
-
                     function complete(value) {
                         if (completed) return;
                         completed = true;
-                        cleanUp();
                         success(value);
-                    }
-
-                    function isKeyboardOpening() {
-                        const elapsedSinceResize = Date.now() - keyboardResizeAt;
-                        const viewportIsReduced = visualViewport
-                            && visualViewport.height < initialViewportHeight - 100;
-                        return (keyboardResizeAt > 0 && elapsedSinceResize >= 0 && elapsedSinceResize < 700)
-                            || (Date.now() - renderedAt < 700 && viewportIsReduced);
-                    }
-
-                    function restoreFocusAfterKeyboardTransition() {
-                        if (restoreScheduled || completed) return;
-                        restoreScheduled = true;
-                        window.setTimeout(() => {
-                            restoreScheduled = false;
-                            if (completed) return;
-                            if (!input.isConnected) {
-                                cleanUp();
-                                return;
-                            }
-                            if (document.activeElement !== input) input.focus({ preventScroll: true });
-                        }, 80);
-                    }
-
-                    function handleViewportResize() {
-                        if (!visualViewport || completed) return;
-                        if (visualViewport.height < initialViewportHeight - 100) {
-                            keyboardResizeAt = Date.now();
-                        }
-                    }
-
-                    function handleWindowBlur() {
-                        if (isKeyboardOpening()) restoreFocusAfterKeyboardTransition();
                     }
 
                     input.addEventListener('blur', () => {
                         if (completed) return;
-                        if (isKeyboardOpening()) {
-                            restoreFocusAfterKeyboardTransition();
-                            return;
-                        }
-                        complete(input.value);
+                        window.setTimeout(() => {
+                            if (!completed && document.activeElement !== input) complete(input.value);
+                        }, 0);
                     });
                     input.addEventListener('keydown', event => {
                         if (event.key === 'Enter') {
@@ -536,12 +494,9 @@
                         } else if (event.key === 'Escape') {
                             event.preventDefault();
                             completed = true;
-                            cleanUp();
                             cancel();
                         }
                     });
-                    window.addEventListener('blur', handleWindowBlur, true);
-                    if (visualViewport) visualViewport.addEventListener('resize', handleViewportResize, true);
 
                     onRendered(() => input.focus({ preventScroll: true }));
                     return input;
@@ -689,13 +644,13 @@
                             cellClick: handleSzx0seCellEdit,
                             cellEdited: markRowUpdated
                         },
-                        { title: "재설정기한<br/>(년)", field: "reSeoljYear", hozAlign: "center", width: 105, editor: isMobile ? createSzx0seMobileInputEditor({ type: 'number', inputMode: 'numeric' }) : "number", cellClick: handleSzx0seCellEdit, cellEdited: markRowUpdated },
-                        { title: "신탁기간<br/>(월)", field: "sintakGigan", hozAlign: "center", width: 85, editor: isMobile ? createSzx0seMobileInputEditor({ type: 'number', inputMode: 'numeric' }) : "number", cellClick: handleSzx0seCellEdit, cellEdited: markRowUpdated },
-                        { title: "보수기간<br/>(월)", field: "bosuGigan", hozAlign: "center", width: 85, editor: isMobile ? createSzx0seMobileInputEditor({ type: 'number', inputMode: 'numeric' }) : "number", cellClick: handleSzx0seCellEdit, cellEdited: markRowUpdated },
-                        { title: "목표수익률<br/>(%)", field: "mokpyoSuikPer", hozAlign: "right", minWidth: 110, editor: isMobile ? createSzx0seMobileInputEditor({ type: 'number', inputMode: 'decimal' }) : "number", editorParams: { step: 0.01 }, cellClick: handleSzx0seCellEdit, cellEdited: markRowUpdated },
-                        { title: "선취수수료<br/>(%)", field: "preBasic", hozAlign: "right", minWidth: 100, editor: isMobile ? createSzx0seMobileInputEditor({ type: 'number', inputMode: 'decimal' }) : "number", editorParams: { step: 0.01 }, cellClick: handleSzx0seCellEdit, cellEdited: markRowUpdated },
-                        { title: "운용보수율<br/>(%)", field: "basicPer", hozAlign: "right", minWidth: 100, editor: isMobile ? createSzx0seMobileInputEditor({ type: 'number', inputMode: 'decimal' }) : "number", editorParams: { step: 0.01 }, cellClick: handleSzx0seCellEdit, cellEdited: markRowUpdated },
-                        { title: "성과보수<br/>(%)", field: "successPer", hozAlign: "right", minWidth: 100, editor: isMobile ? createSzx0seMobileInputEditor({ type: 'number', inputMode: 'decimal' }) : "number", editorParams: { step: 0.01 }, cellClick: handleSzx0seCellEdit, cellEdited: markRowUpdated },
+                        { title: "재설정기한<br/>(년)", field: "reSeoljYear", hozAlign: "center", width: 105, editor: isMobile ? createSzx0seMobileInputEditor({ inputMode: 'numeric' }) : "number", cellClick: handleSzx0seCellEdit, cellEdited: markRowUpdated },
+                        { title: "신탁기간<br/>(월)", field: "sintakGigan", hozAlign: "center", width: 85, editor: isMobile ? createSzx0seMobileInputEditor({ inputMode: 'numeric' }) : "number", cellClick: handleSzx0seCellEdit, cellEdited: markRowUpdated },
+                        { title: "보수기간<br/>(월)", field: "bosuGigan", hozAlign: "center", width: 85, editor: isMobile ? createSzx0seMobileInputEditor({ inputMode: 'numeric' }) : "number", cellClick: handleSzx0seCellEdit, cellEdited: markRowUpdated },
+                        { title: "목표수익률<br/>(%)", field: "mokpyoSuikPer", hozAlign: "right", minWidth: 110, editor: isMobile ? createSzx0seMobileInputEditor({ inputMode: 'decimal' }) : "number", editorParams: { step: 0.01 }, cellClick: handleSzx0seCellEdit, cellEdited: markRowUpdated },
+                        { title: "선취수수료<br/>(%)", field: "preBasic", hozAlign: "right", minWidth: 100, editor: isMobile ? createSzx0seMobileInputEditor({ inputMode: 'decimal' }) : "number", editorParams: { step: 0.01 }, cellClick: handleSzx0seCellEdit, cellEdited: markRowUpdated },
+                        { title: "운용보수율<br/>(%)", field: "basicPer", hozAlign: "right", minWidth: 100, editor: isMobile ? createSzx0seMobileInputEditor({ inputMode: 'decimal' }) : "number", editorParams: { step: 0.01 }, cellClick: handleSzx0seCellEdit, cellEdited: markRowUpdated },
+                        { title: "성과보수<br/>(%)", field: "successPer", hozAlign: "right", minWidth: 100, editor: isMobile ? createSzx0seMobileInputEditor({ inputMode: 'decimal' }) : "number", editorParams: { step: 0.01 }, cellClick: handleSzx0seCellEdit, cellEdited: markRowUpdated },
                         { 
                             title: "마감일자<br/>사용여부", 
                             field: "magamUsed", 
