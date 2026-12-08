@@ -1,7 +1,3 @@
----
-trigger: always_on
----
-
 # 13. Tabulator Layout Standard
 
 - Every `new Tabulator(...)` definition in a newly created or modified screen must explicitly set `layout: "fitDataFill"`.

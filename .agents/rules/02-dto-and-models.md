@@ -1,7 +1,3 @@
----
-trigger: always_on
----
-
 # 02. DTO 및 데이터 모델링 개발 표준 가이드
 
 본 문서는 파워빌더 DataWindow(.srd) 메타데이터를 기반으로 웹 DTO(Data Transfer Object) 및 데이터 모델을 구성할 때 반드시 준수해야 하는 표준 규격입니다.

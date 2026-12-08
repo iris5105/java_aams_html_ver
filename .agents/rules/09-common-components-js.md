@@ -1,7 +1,3 @@
----
-trigger: always_on
----
-
 # 09. 공통 컴포넌트 및 프론트엔드 JS 개발 표준 가이드 (Common Components & JS Guide)
 
 본 문서는 데이터윈도우(dw_c) 기반 상단 필터바 프래그먼트 연동, DDDW 드롭다운(`f_dddwctl.js`), 달력 컴포넌트(`aams_calendar.js`), 다이나믹 코드 검색(`dynamic_code_search.js`), 그리고 재사용 공통 JavaScript 함수 사용 규격을 정의합니다.

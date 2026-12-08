@@ -1,7 +1,3 @@
----
-trigger: always_on
----
-
 # 03. Oracle & MyBatis SQL 개발 표준 가이드
 
 본 문서는 AAMS 시스템의 복합 조인 쿼리, 오라클 특화 함수 및 프로시저(Stored Procedure) 개발 시 MyBatis XML 매퍼에서 반드시 준수해야 하는 표준 규격입니다.

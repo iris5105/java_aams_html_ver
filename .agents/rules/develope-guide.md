@@ -1,8 +1,6 @@
----
-trigger: always_on
-description: "AAMS 차세대 웹 시스템 화면 개발 프레임워크 표준 가이드 (Screen Development Framework & Master Blueprint)"
----
+# AAMS 화면 개발 참조 가이드
 
+> 이 문서는 신규 PowerBuilder 화면 마이그레이션 또는 표준 화면 스켈레톤이 필요한 경우에만 읽는 참조 자료다. 항상 적용되는 규칙은 `AGENTS.md`를 따른다.
 ## 0. 2026 기준 구현 패턴 및 우선순위
 
 이 절은 Daily Advisory와 USPM 실구현을 기준으로 정리한 최신 기준이다. 아래 내용과 기존 절이 충돌하면 이 절을 우선한다.

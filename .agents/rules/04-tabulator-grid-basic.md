@@ -1,7 +1,3 @@
----
-trigger: always_on
----
-
 ## `fundCd` 컬럼 헤더 명칭 표준
 
 - Tabulator 컬럼의 `field`가 정확히 `fundCd`인 경우 헤더 `title`은 항상 **`펀드번호`**로 지정한다.

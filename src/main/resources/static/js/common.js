@@ -2452,6 +2452,18 @@ function setupTabulatorRowSelection(table, onRowChange, options = {}) {
         const container = table.element;
         if (!container || !container.addEventListener) return;
 
+        function isMobileEditorInteraction(event) {
+            if (!options.preserveEditorFocusOnMobile || !event || !event.target) return false;
+            if (!window.matchMedia || !window.matchMedia('(max-width: 876px)').matches) return false;
+
+            const cellEl = event.target.closest('.tabulator-cell');
+            if (!cellEl || !container.contains(cellEl)) return false;
+
+            return cellEl.classList.contains('tabulator-editable')
+                || cellEl.classList.contains('tabulator-editing')
+                || !!cellEl.querySelector('input, textarea, select, [contenteditable="true"]');
+        }
+
         // 1. Gesture-Aware Pointer/Touch/Click Listener & Scroll Suppression
         // 모바일/태블릿 등 터치 환경에서 스크롤을 내릴 때 행이 멋대로 변경되는 문제를 원천 차단합니다.
         let pointerStartX = 0;
@@ -2501,6 +2513,10 @@ function setupTabulatorRowSelection(table, onRowChange, options = {}) {
                 pendingPointerRow = null;
                 return;
             }
+            if (isMobileEditorInteraction(e)) {
+                pendingPointerRow = null;
+                return;
+            }
             const targetRow = findRowFromEvent(e);
             if (!targetRow) {
                 pendingPointerRow = null;
@@ -2526,6 +2542,10 @@ function setupTabulatorRowSelection(table, onRowChange, options = {}) {
         };
 
         const handlePointerUp = function(e) {
+            if (isMobileEditorInteraction(e)) {
+                pendingPointerRow = null;
+                return;
+            }
             if (Date.now() - lastScrollTime < 350 || pointerMoved) {
                 pendingPointerRow = null;
                 return;
@@ -2569,6 +2589,10 @@ function setupTabulatorRowSelection(table, onRowChange, options = {}) {
                 e.stopImmediatePropagation();
                 e.stopPropagation();
                 e.preventDefault();
+                return;
+            }
+
+            if (isMobileEditorInteraction(e)) {
                 return;
             }
 
@@ -3563,6 +3587,12 @@ function aamsCellEdit(e, cell) {
         const OriginalTabulator = window.Tabulator;
 
         function AamsTabulator(container, options = {}) {
+            const aamsRowSelectionOptions = {
+                autoSelectFirst: options.autoSelectFirst,
+                hasReportViewer: options.hasReportViewer,
+                keyField: options.keyField,
+                preserveEditorFocusOnMobile: options.preserveEditorFocusOnMobile === true
+            };
             // AAMS 파워빌더 DataWindow 기반 전역 레이아웃 표준: fitDataFill
             // 파워빌더 DataWindow와 동일하게 각 컬럼의 지정된 width를 엄격히 준수하고,
             // 우측 잔여 공간은 빈 행(Row Fill)으로 채워 특정 컬럼 왜곡을 원천 차단
@@ -3586,6 +3616,10 @@ function aamsCellEdit(e, cell) {
                 delete options.suppressDuplicateColumns;
                 delete options.isMasterGrid;
                 delete options.forceFitColumns;
+                delete options.autoSelectFirst;
+                delete options.hasReportViewer;
+                delete options.keyField;
+                delete options.preserveEditorFocusOnMobile;
                 if ('suppressRepeating' in options) delete options.suppressRepeating;
                 if ('suppressDuplicates' in options) delete options.suppressDuplicates;
             }
@@ -3657,7 +3691,7 @@ function aamsCellEdit(e, cell) {
             // Automatically attach row selection engine if selectable is enabled (default in AAMS)
             const isSelectable = (options.selectableRows !== false && options.selectable !== false);
             if (isSelectable) {
-                setupTabulatorRowSelection(table, null, options);
+                setupTabulatorRowSelection(table, null, aamsRowSelectionOptions);
             }
 
             // Block selection & editing of summary / group-summary rows globally

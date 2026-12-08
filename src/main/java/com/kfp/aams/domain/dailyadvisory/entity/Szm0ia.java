@@ -38,6 +38,9 @@ public class Szm0ia {
     @Column(name = "FUND_NM", length = 120)
     private String fundNm;
 
+    @Column(name = "FUND_CURRENCY", length = 3)
+    private String fundCurrency;
+
     @Column(name = "TYPE_GB", length = 4)
     private String typeGb;
 

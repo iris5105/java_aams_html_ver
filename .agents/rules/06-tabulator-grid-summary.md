@@ -1,7 +1,3 @@
----
-trigger: always_on
----
-
 # 06. Tabulator 그리드 Summary 합계 행 개발 표준 가이드
 
 본 문서는 파워빌더 DataWindow(.srd)의 Summary 밴드(`summary(height=...)`)에 정의된 집계식 및 라벨을 Tabulator 그리드의 본문 일체형 합계 행으로 변환하고 라이프사이클을 동기화하기 위한 표준 규격입니다.

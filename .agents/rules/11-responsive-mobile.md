@@ -1,7 +1,3 @@
----
-trigger: always_on
----
-
 # 11. 반응형 레이아웃 및 모바일 UX 개발 표준 가이드 (Responsive & Mobile UX)
 
 본 문서는 AAMS 시스템의 반응형 브레이크포인트 표준, 모바일 세로 순차 스택(`layout-mobile-stack`), 290px 최소 높이 보장, 모바일 행 포커스 제어, 그리고 모바일 전용 MDI 탭 네비게이션 규격을 정의합니다.

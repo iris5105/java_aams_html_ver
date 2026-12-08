@@ -2,6 +2,7 @@ package com.kfp.aams.domain.usportfoliomodel.service;
 
 import com.kfp.aams.domain.usportfoliomodel.dto.Ja050bDto;
 import com.kfp.aams.domain.usportfoliomodel.mapper.Ja050bMapper;
+import com.kfp.aams.domain.dailyadvisory.repository.Szm0iaRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,6 +21,7 @@ import java.util.Map;
 public class Ja050bService {
 
     private final Ja050bMapper mapper;
+    private final Szm0iaRepository szm0iaRepository;
 
     public Map<String, Object> retrieve(String corpGr, String trYmd, String workGb,
                                         String fundCd, String upmuGb, String trCd, Long seqNo) {
@@ -36,7 +38,7 @@ public class Ja050bService {
             Long maxSeq = mapper.selectMaxSeqNo(corpGr, trYmd, resolvedWorkGb, fundCd.trim(), resolvedUpmuGb, trCd.trim());
             resolvedSeqNo = (maxSeq != null ? maxSeq : 0L) + 1L;
         }
-        String fundCurrency = mapper.selectFundCurrency(corpGr, fundCd.trim());
+        String fundCurrency = findFundCurrency(corpGr, fundCd.trim());
         List<Ja050bDto> rows = mapper.selectList(corpGr, trYmd, resolvedWorkGb, fundCd.trim(), resolvedUpmuGb, trCd.trim(), resolvedSeqNo);
 
         Map<String, Object> result = new HashMap<>();
@@ -54,8 +56,14 @@ public class Ja050bService {
         if (fundCd == null || fundCd.isBlank()) {
             return "KRW";
         }
-        String cur = mapper.selectFundCurrency(corpGr, fundCd.trim());
+        String cur = findFundCurrency(corpGr, fundCd.trim());
         return (cur != null && !cur.isBlank()) ? cur.trim() : "KRW";
+    }
+
+    private String findFundCurrency(String corpGr, String fundCd) {
+        return szm0iaRepository.findByCorpGrAndFundCd(corpGr, fundCd)
+                .map(entity -> entity.getFundCurrency())
+                .orElse(null);
     }
 
     @Transactional

@@ -1,7 +1,3 @@
----
-trigger: always_on
----
-
 # 01. 백엔드 아키텍처 및 영속성 계층 개발 표준 가이드
 
 본 문서는 Spring Boot, Spring Data JPA, QueryDSL, MyBatis 기반 백엔드 아키텍처 및 데이터베이스 영속성 계층 개발 시 반드시 준수해야 하는 표준 규격입니다.

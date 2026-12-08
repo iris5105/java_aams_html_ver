@@ -1,7 +1,3 @@
----
-trigger: always_on
----
-
 # 12. MRD 리포트 뷰어 개발 표준 가이드 (Crownix Report Viewer)
 
 본 문서는 Crownix Reporting Server(MRD) 기반 서식 리포트 미리보기, PDF/Excel/Word/PPT/HWP 5종 포맷 내보내기, 공통 리포트 프래그먼트 연동, 그리고 일체형 제어 엔진인 `AamsReport.bindViewer`의 표준 사용 규격을 정의합니다.

@@ -29,8 +29,6 @@ public interface Ja050bMapper {
 
     List<String> selectHighlightDates(@Param("corpGr") String corpGr);
 
-    String selectFundCurrency(@Param("corpGr") String corpGr, @Param("fundCd") String fundCd);
-
     int insertRow(Ja050bDto row);
 
     int updateRow(Ja050bDto row);
