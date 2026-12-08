@@ -26,6 +26,52 @@
         </div>
     </div>
 
+    <!-- Mobile-only temporary diagnostic panel: observes events without changing focus or propagation. -->
+    <div class="szx0se-mobile-edit-trace" aria-live="polite" aria-label="모바일 셀 편집 진단 로그">
+        <div class="szx0se-mobile-edit-trace__title">모바일 편집 진단 로그</div>
+        <pre class="szx0se-mobile-edit-trace__content">셀을 터치하면 이벤트 순서가 표시됩니다.</pre>
+    </div>
+
+    <style>
+        .szx0se-mobile-edit-trace { display: none; }
+
+        @media (max-width: 876px) {
+            .szx0se-mobile-edit-trace {
+                display: block;
+                position: fixed;
+                right: 6px;
+                bottom: max(6px, env(safe-area-inset-bottom));
+                left: 6px;
+                z-index: 20000;
+                max-height: 30vh;
+                overflow: hidden;
+                padding: 5px 7px;
+                border: 1px solid #475569;
+                border-radius: 4px;
+                background: rgba(15, 23, 42, 0.92);
+                color: #e2e8f0;
+                font-size: 10px;
+                line-height: 1.35;
+                pointer-events: none;
+                box-sizing: border-box;
+            }
+
+            .szx0se-mobile-edit-trace__title {
+                margin-bottom: 2px;
+                color: #fbbf24;
+                font-weight: 700;
+            }
+
+            .szx0se-mobile-edit-trace__content {
+                max-height: calc(30vh - 28px);
+                margin: 0;
+                overflow: hidden;
+                white-space: pre-wrap;
+                word-break: break-word;
+            }
+        }
+    </style>
+
     <!-- Page Specific Script with PowerBuilder f_dddwctl / ue_dddw_retrieve Integration -->
     <script th:inline="javascript">
         (function() {
@@ -138,6 +184,79 @@
                     gridSzx0se.redraw();
                 });
                 szx0seResizeObserver.observe(gridWrapper);
+            }
+
+            // Temporary mobile-only diagnostic. It must never call focus(), blur(), redraw(),
+            // preventDefault(), or stopPropagation(), otherwise it could change the symptom.
+            function bindSzx0seMobileEditTrace(container) {
+                const isMobile = window.matchMedia
+                    && window.matchMedia('(max-width: 876px)').matches;
+                const tracePanel = pane && pane.querySelector('.szx0se-mobile-edit-trace');
+                const traceContent = tracePanel && tracePanel.querySelector('.szx0se-mobile-edit-trace__content');
+                if (!isMobile || !container || !traceContent || (pane && pane._szx0seMobileEditTraceBound)) return;
+
+                if (pane) pane._szx0seMobileEditTraceBound = true;
+                const traceLines = [];
+
+                function describeElement(element) {
+                    if (!element || element.nodeType !== Node.ELEMENT_NODE) return '-';
+                    const tagName = element.tagName || 'NODE';
+                    const id = element.id ? '#' + element.id : '';
+                    const className = typeof element.className === 'string'
+                        ? element.className.trim().split(/\s+/).filter(Boolean).slice(0, 3).map(name => '.' + name).join('')
+                        : '';
+                    const field = element.getAttribute && element.getAttribute('tabulator-field');
+                    return tagName + id + className + (field ? '[' + field + ']' : '');
+                }
+
+                function isTraceTarget(target) {
+                    if (!target || target.nodeType !== Node.ELEMENT_NODE) return false;
+                    if (container.contains(target)) return true;
+                    return !!target.closest('.tabulator-edit-list, .dddw-select-custom, .filter-bar');
+                }
+
+                function writeTrace(label, event, extra) {
+                    const now = new Date();
+                    const time = now.toLocaleTimeString('ko-KR', { hour12: false })
+                        + '.' + String(now.getMilliseconds()).padStart(3, '0');
+                    const target = event ? describeElement(event.target) : '-';
+                    const related = event ? describeElement(event.relatedTarget) : '-';
+                    const active = describeElement(document.activeElement);
+                    const pointerType = event && event.pointerType ? ' pointer=' + event.pointerType : '';
+                    const suffix = extra ? ' ' + extra : '';
+                    traceLines.push(time + ' ' + label + pointerType
+                        + ' target=' + target + ' related=' + related + ' active=' + active + suffix);
+                    if (traceLines.length > 45) traceLines.shift();
+                    traceContent.textContent = traceLines.join('\n');
+                    console.debug('[W_SZX0SE mobile edit trace]', traceLines[traceLines.length - 1]);
+                }
+
+                ['pointerdown', 'pointerup', 'click', 'focusin', 'focusout'].forEach(type => {
+                    document.addEventListener(type, event => {
+                        if (!isTraceTarget(event.target)) return;
+                        writeTrace(type, event);
+                        if (type === 'focusout') {
+                            setTimeout(() => writeTrace('focusout:after', event), 0);
+                        }
+                    }, true);
+                });
+
+                if (window.visualViewport) {
+                    window.visualViewport.addEventListener('resize', () => {
+                        writeTrace('visualViewport.resize', null,
+                            'size=' + Math.round(window.visualViewport.width) + 'x' + Math.round(window.visualViewport.height));
+                    });
+                }
+
+                gridSzx0se.on('cellEditing', cell => {
+                    writeTrace('cellEditing', null, 'field=' + cell.getField());
+                });
+                gridSzx0se.on('cellEdited', cell => {
+                    writeTrace('cellEdited', null, 'field=' + cell.getField());
+                });
+                gridSzx0se.on('cellEditCancelled', cell => {
+                    writeTrace('cellEditCancelled', null, 'field=' + cell.getField());
+                });
             }
 
             function getDddwLabel(dddwKey, codeVal) {
@@ -345,6 +464,7 @@
                 gridSzx0se.on('cellEdited', flushPendingSzx0seDddwRedraw);
                 gridSzx0se.on('cellEditCancelled', flushPendingSzx0seDddwRedraw);
                 bindSzx0seSafeGridResize();
+                bindSzx0seMobileEditTrace(container);
                 // 개발지침 규칙 8번 & 15번: setupTabulatorRowSelection 연결 (reportViewer가 없으므로 첫 행 자동 rowfocus)
                 const isMobile = window.matchMedia
                     && window.matchMedia('(max-width: 876px)').matches;
