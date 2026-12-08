@@ -205,6 +205,7 @@
 
                 if (pane) pane._szx0seMobileEditTraceBound = true;
                 const traceLines = [];
+                let editorInputFocused = false;
 
                 function describeElement(element) {
                     if (!element || element.nodeType !== Node.ELEMENT_NODE) return '-';
@@ -251,6 +252,31 @@
                     }, true);
                 });
 
+                // 편집 input에서 grid/list 밖으로 포커스가 넘어가는 경우를 별도로 기록한다.
+                // 기존 내부 이벤트 로그와 달리, 외부 요소가 최종 focus 대상인 경우도 확인할 수 있다.
+                document.addEventListener('focusin', event => {
+                    const target = event.target;
+                    const isEditorInput = target && target.matches
+                        && target.matches('input, textarea, select, [contenteditable="true"]')
+                        && (container.contains(target) || target.closest('.tabulator-edit-list'));
+                    if (isEditorInput) {
+                        editorInputFocused = true;
+                        return;
+                    }
+                    if (editorInputFocused && !isTraceTarget(target)) {
+                        writeTrace('focusMovedOutsideEditor', event);
+                        editorInputFocused = false;
+                    }
+                }, true);
+
+                window.addEventListener('blur', () => {
+                    if (editorInputFocused) writeTrace('window.blur', null);
+                }, true);
+                document.addEventListener('visibilitychange', () => {
+                    if (editorInputFocused) writeTrace('visibilitychange', null,
+                        'state=' + document.visibilityState);
+                }, true);
+
                 if (window.visualViewport) {
                     window.visualViewport.addEventListener('resize', () => {
                         writeTrace('visualViewport.resize', null,
@@ -269,9 +295,11 @@
                                 || target.closest('.tabulator-edit-list, .tabulator-popup-container'))) {
                             return true;
                         }
-                        return Array.from(mutation.addedNodes || []).some(node => node.nodeType === Node.ELEMENT_NODE
-                            && (node.matches('.tabulator-edit-list, .tabulator-popup-container')
-                                || node.querySelector('.tabulator-edit-list, .tabulator-popup-container')));
+                        return Array.from(mutation.addedNodes || [])
+                            .concat(Array.from(mutation.removedNodes || []))
+                            .some(node => node.nodeType === Node.ELEMENT_NODE
+                                && (node.matches('.tabulator-edit-list, .tabulator-popup-container')
+                                    || node.querySelector('.tabulator-edit-list, .tabulator-popup-container')));
                     });
                     if (!changedList) return;
 
@@ -318,9 +346,11 @@
                     writeTrace('cellEditing', null, 'field=' + cell.getField());
                 });
                 gridSzx0se.on('cellEdited', cell => {
+                    editorInputFocused = false;
                     writeTrace('cellEdited', null, 'field=' + cell.getField());
                 });
                 gridSzx0se.on('cellEditCancelled', cell => {
+                    editorInputFocused = false;
                     writeTrace('cellEditCancelled', null, 'field=' + cell.getField());
                 });
             }

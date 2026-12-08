@@ -121,15 +121,11 @@
                 add_data = param3 || "";
                 targetSeq = (param4 != null && !isNaN(Number(param4))) ? parseInt(param4, 10) : 1;
 
-                if (param5) {
-                    const isDirectCorpGrOnly = /^\s*corp_gr\s*=\s*'[^']*'\s*$/i.test(param5.trim());
-                    if (isDirectCorpGrOnly) {
-                        const cookieAdmin = /(?:^|;\s*)adminYn=Y/i.test(document.cookie) || /(?:^|;\s*)role=ADMIN/i.test(document.cookie);
-                        if (!cookieAdmin) actualWhere = param5;
-                    } else {
-                        actualWhere = param5;
-                    }
-                }
+                // PowerBuilder f_dddwctl always appends the caller's sWhere,
+                // regardless of the user's administrator authority.
+                // Keep the condition intact so screen-specific DDDW filtering
+                // (for example, the selected corp_gr in W_SZX0SE) is preserved.
+                if (param5) actualWhere = param5;
             }
         }
 
