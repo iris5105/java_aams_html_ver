@@ -42,9 +42,6 @@
             let szx0seResizeObserver = null;
             let lastGridWrapperWidth = 0;
             let lastGridWrapperHeight = 0;
-            let pendingMobileEditorCell = null;
-            let mobileEditorPointerStart = null;
-            let suppressNextMobileEditorClick = false;
 
             // DDDW Option Caches (Populated via ue_dddw_retrieve and f_dddwctl)
             let dddwOptionsMap = {
@@ -141,79 +138,6 @@
                     gridSzx0se.redraw();
                 });
                 szx0seResizeObserver.observe(gridWrapper);
-            }
-
-            function bindSzx0seMobileEditor() {
-                if (!gridSzx0se || !gridSzx0se.element || !window.PointerEvent) return;
-
-                const gridElement = gridSzx0se.element;
-                const isMobile = () => window.matchMedia
-                    && window.matchMedia('(max-width: 876px)').matches;
-
-                function getEditableCell(event) {
-                    if (!event || !event.target || !isMobile()) return null;
-                    const cellElement = event.target.closest('.tabulator-cell.tabulator-editable');
-                    if (!cellElement || !gridElement.contains(cellElement)
-                        || cellElement.classList.contains('tabulator-editing')) {
-                        return null;
-                    }
-
-                    const rowElement = cellElement.closest('.tabulator-row');
-                    const field = cellElement.getAttribute('tabulator-field');
-                    if (!rowElement || !field || typeof gridSzx0se.getRow !== 'function') return null;
-
-                    try {
-                        const row = gridSzx0se.getRow(rowElement);
-                        return row ? row.getCell(field) : null;
-                    } catch (error) {
-                        return null;
-                    }
-                }
-
-                gridElement.addEventListener('pointerdown', function(event) {
-                    pendingMobileEditorCell = getEditableCell(event);
-                    mobileEditorPointerStart = pendingMobileEditorCell
-                        ? { x: event.clientX, y: event.clientY }
-                        : null;
-                }, true);
-
-                gridElement.addEventListener('pointermove', function(event) {
-                    if (!pendingMobileEditorCell || !mobileEditorPointerStart) return;
-                    if (Math.hypot(event.clientX - mobileEditorPointerStart.x,
-                        event.clientY - mobileEditorPointerStart.y) > 10) {
-                        pendingMobileEditorCell = null;
-                        mobileEditorPointerStart = null;
-                    }
-                }, true);
-
-                gridElement.addEventListener('pointerup', function(event) {
-                    const cell = pendingMobileEditorCell;
-                    pendingMobileEditorCell = null;
-                    mobileEditorPointerStart = null;
-                    if (!cell || !isMobile()) return;
-
-                    // pointerup은 사용자 제스처 안에 있으므로 가상 키보드가 허용된다.
-                    // Chrome 기기 모드·원격 환경은 모바일 폭이어도 pointerType이 mouse일 수 있다.
-                    // 뒤따르는 합성 click은 아래 capture handler에서 막아 blur를 방지한다.
-                    suppressNextMobileEditorClick = true;
-                    try {
-                        cell.edit();
-                        const input = cell.getElement().querySelector('input, textarea, select');
-                        if (input) input.focus({ preventScroll: true });
-                    } catch (error) {
-                        suppressNextMobileEditorClick = false;
-                    }
-                    event.preventDefault();
-                    event.stopPropagation();
-                }, true);
-
-                gridElement.addEventListener('click', function(event) {
-                    if (!suppressNextMobileEditorClick) return;
-                    suppressNextMobileEditorClick = false;
-                    event.preventDefault();
-                    event.stopImmediatePropagation();
-                    event.stopPropagation();
-                }, true);
             }
 
             function getDddwLabel(dddwKey, codeVal) {
@@ -421,8 +345,6 @@
                 gridSzx0se.on('cellEdited', flushPendingSzx0seDddwRedraw);
                 gridSzx0se.on('cellEditCancelled', flushPendingSzx0seDddwRedraw);
                 bindSzx0seSafeGridResize();
-                bindSzx0seMobileEditor();
-
                 // 개발지침 규칙 8번 & 15번: setupTabulatorRowSelection 연결 (reportViewer가 없으므로 첫 행 자동 rowfocus)
                 const isMobile = window.matchMedia
                     && window.matchMedia('(max-width: 876px)').matches;
