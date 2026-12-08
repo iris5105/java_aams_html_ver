@@ -3609,7 +3609,8 @@ function aamsCellEdit(e, cell) {
                 autoSelectFirst: options.autoSelectFirst,
                 hasReportViewer: options.hasReportViewer,
                 keyField: options.keyField,
-                preserveEditorFocusOnMobile: options.preserveEditorFocusOnMobile === true
+                preserveEditorFocusOnMobile: options.preserveEditorFocusOnMobile === true,
+                tabulatorOnlyOnMobile: options.tabulatorOnlyOnMobile === true
             };
             // AAMS 파워빌더 DataWindow 기반 전역 레이아웃 표준: fitDataFill
             // 파워빌더 DataWindow와 동일하게 각 컬럼의 지정된 width를 엄격히 준수하고,
@@ -3638,6 +3639,7 @@ function aamsCellEdit(e, cell) {
                 delete options.hasReportViewer;
                 delete options.keyField;
                 delete options.preserveEditorFocusOnMobile;
+                delete options.tabulatorOnlyOnMobile;
                 if ('suppressRepeating' in options) delete options.suppressRepeating;
                 if ('suppressDuplicates' in options) delete options.suppressDuplicates;
             }
@@ -3666,6 +3668,7 @@ function aamsCellEdit(e, cell) {
             // Instantiate original Tabulator
             const table = new OriginalTabulator(container, options);
             table._aamsPreserveEditorFocusOnMobile = aamsRowSelectionOptions.preserveEditorFocusOnMobile;
+            table._aamsTabulatorOnlyOnMobile = aamsRowSelectionOptions.tabulatorOnlyOnMobile;
 
             // Hook dynamic column APIs to process headerCssClass & listEditor & suppressRepeating & fixedWidth
             const origSetColumns = table.setColumns;
@@ -3709,7 +3712,8 @@ function aamsCellEdit(e, cell) {
 
             // Automatically attach row selection engine if selectable is enabled (default in AAMS)
             const isSelectable = (options.selectableRows !== false && options.selectable !== false);
-            if (isSelectable) {
+            const isMobile = window.matchMedia && window.matchMedia('(max-width: 876px)').matches;
+            if (isSelectable && !(table._aamsTabulatorOnlyOnMobile && isMobile)) {
                 setupTabulatorRowSelection(table, null, aamsRowSelectionOptions);
             }
 
