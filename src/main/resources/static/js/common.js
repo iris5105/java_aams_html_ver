@@ -2929,9 +2929,15 @@ function setupTabulatorRowSelection(table, onRowChange, options = {}) {
  */
 function aamsCellEdit(e, cell) {
     if (!cell) return;
+    let table = null;
+    let useNativeMobileEdit = false;
     try {
-        const table = cell.getTable();
+        table = cell.getTable();
         const row = cell.getRow();
+        useNativeMobileEdit = !!(table
+            && table._aamsPreserveEditorFocusOnMobile
+            && window.matchMedia
+            && window.matchMedia('(max-width: 876px)').matches);
         if (window.isAamsSummaryRow && window.isAamsSummaryRow(row)) {
             if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
             return;
@@ -2943,6 +2949,13 @@ function aamsCellEdit(e, cell) {
                 table.deselectRow();
             }
             row.select();
+
+            // Tabulator가 현재 click 이벤트 안에서 input을 생성하고 포커스한다.
+            // 모바일에서 이를 setTimeout으로 다시 호출하면 사용자 제스처가 끊겨
+            // 가상 키보드가 열리지 않거나 생성 직후 포커스가 해제될 수 있다.
+            if (useNativeMobileEdit) {
+                return;
+            }
 
             // 행 선택 변경에 따른 DOM 갱신 및 마우스 이벤트 버블링 완료 후 에디터 안전 진입
             setTimeout(function() {
@@ -2962,6 +2975,11 @@ function aamsCellEdit(e, cell) {
             return;
         }
     } catch(err) {}
+
+    // 위와 동일하게, 모바일은 Tabulator의 원래 click 편집 흐름에 맡긴다.
+    if (useNativeMobileEdit) {
+        return;
+    }
 
     if (typeof cell.edit === 'function') {
         cell.edit();
@@ -3647,6 +3665,7 @@ function aamsCellEdit(e, cell) {
 
             // Instantiate original Tabulator
             const table = new OriginalTabulator(container, options);
+            table._aamsPreserveEditorFocusOnMobile = aamsRowSelectionOptions.preserveEditorFocusOnMobile;
 
             // Hook dynamic column APIs to process headerCssClass & listEditor & suppressRepeating & fixedWidth
             const origSetColumns = table.setColumns;
