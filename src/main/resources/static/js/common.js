@@ -1870,7 +1870,20 @@ window.addEventListener('resize', function() {
 
         if (typeof Tabulator !== 'undefined') {
             Tabulator.findTable(".tabulator").forEach(table => {
-                try { table.redraw(); } catch(e) {}
+                try {
+                    if (table._aamsPreserveEditorFocusOnMobile) {
+                        const el = table.element;
+                        const activeEl = document.activeElement;
+                        const isEditing = el && (
+                            el.querySelector('.tabulator-editing') ||
+                            (activeEl && el.contains(activeEl) && /^(INPUT|TEXTAREA|SELECT)$/i.test(activeEl.tagName))
+                        );
+                        if (isEditing) {
+                            return;
+                        }
+                    }
+                    table.redraw();
+                } catch(e) {}
             });
         }
         window._aamsIsResizing = false;
@@ -2703,15 +2716,25 @@ function setupTabulatorRowSelection(table, onRowChange, options = {}) {
                 if (isListEditor) {
                     const displayLabel = getCellDisplayLabel(cell);
                     const rawVal = cell.getValue();
+                    const isMobilePreserve = !!(table
+                        && table._aamsPreserveEditorFocusOnMobile
+                        && window.matchMedia
+                        && window.matchMedia('(max-width: 876px)').matches);
 
-                    if (input && displayLabel) {
-                        // input이 비어있거나 변경 전인 경우 기존 표시 라벨 주입
-                        if (!input.value || input.value === String(rawVal)) {
-                            input.value = displayLabel;
+                    if (input) {
+                        if (isMobilePreserve && !(colDef.editorParams && colDef.editorParams.autocomplete)) {
+                            input.readOnly = true;
+                            input.setAttribute("inputmode", "none");
                         }
-                        input.placeholder = displayLabel;
+                        if (displayLabel) {
+                            // input이 비어있거나 변경 전인 경우 기존 표시 라벨 주입
+                            if (!input.value || input.value === String(rawVal)) {
+                                input.value = displayLabel;
+                            }
+                            input.placeholder = displayLabel;
+                        }
                         input.setAttribute("data-original-val", (rawVal !== undefined && rawVal !== null) ? String(rawVal) : "");
-                        input.setAttribute("data-original-label", displayLabel);
+                        input.setAttribute("data-original-label", displayLabel || "");
                     }
 
                     // 셀 우측에 작은 드롭다운 화살표(▼) 표시
@@ -2741,7 +2764,13 @@ function setupTabulatorRowSelection(table, onRowChange, options = {}) {
                             if (matchedItem) {
                                 items.forEach(it => it.classList.remove("active"));
                                 matchedItem.classList.add("active");
-                                try { matchedItem.scrollIntoView({ block: "nearest" }); } catch(e) {}
+                                try {
+                                    if (isMobilePreserve) {
+                                        listEl.scrollTop = Math.max(0, matchedItem.offsetTop - (listEl.clientHeight / 2) + (matchedItem.offsetHeight / 2));
+                                    } else {
+                                        matchedItem.scrollIntoView({ block: "nearest" });
+                                    }
+                                } catch(e) {}
                             }
                         }
                     });
