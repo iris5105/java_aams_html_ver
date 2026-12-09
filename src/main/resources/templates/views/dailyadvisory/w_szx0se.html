@@ -189,6 +189,7 @@
             let szx0seResizeObserver = null;
             let lastGridWrapperWidth = 0;
             let lastGridWrapperHeight = 0;
+            let szx0seMobileTextModalState = null;
 
             // DDDW Option Caches (Populated via ue_dddw_retrieve and f_dddwctl)
             let dddwOptionsMap = {
@@ -522,49 +523,68 @@
                 };
             }
 
-            // Android Chrome keeps a textarea focused through its virtual-keyboard
-            // transition, unlike the single-line input used by Tabulator's default
-            // editor. Do not force focus recovery here: repeatedly calling focus()
-            // causes the keyboard to open and close in a loop.
+            function getSzx0seMobileTextModal() {
+                const modal = pane && pane.querySelector('.szx0se-mobile-text-modal');
+                if (!modal) return null;
+
+                if (!modal._szx0seBound) {
+                    const confirmButton = modal.querySelector('.szx0se-mobile-text-modal__confirm');
+                    const cancelButton = modal.querySelector('.szx0se-mobile-text-modal__cancel');
+                    const closeModal = commit => {
+                        const state = szx0seMobileTextModalState;
+                        szx0seMobileTextModalState = null;
+                        modal.classList.remove('is-open');
+                        modal.setAttribute('aria-hidden', 'true');
+                        if (!state) return;
+                        if (commit) state.success(state.input.value);
+                        else state.cancel();
+                    };
+
+                    confirmButton.addEventListener('click', () => closeModal(true));
+                    cancelButton.addEventListener('click', () => closeModal(false));
+                    modal.addEventListener('click', event => {
+                        if (event.target === modal) closeModal(false);
+                    });
+                    modal._szx0seClose = closeModal;
+                    modal._szx0seBound = true;
+                }
+                return modal;
+            }
+
+            // On Android Chrome the keyboard can blur an editor inside the virtualized
+            // grid. The existing modal textarea is stable on this screen, so mobile
+            // text editing is completed from that modal and then committed to Tabulator.
             function createSzx0seMobileInputEditor(config) {
                 const editorConfig = config || {};
 
                 return function(cell, onRendered, success, cancel) {
-                    const input = document.createElement('textarea');
-                    let completed = false;
+                    const proxy = document.createElement('span');
+                    const modal = getSzx0seMobileTextModal();
+                    proxy.className = 'szx0se-mobile-modal-editor-proxy';
 
-                    input.rows = 1;
-                    input.wrap = 'off';
-                    input.inputMode = editorConfig.inputMode || 'text';
-                    input.value = cell.getValue() != null ? String(cell.getValue()) : '';
-                    input.className = 'szx0se-mobile-text-editor';
-                    input.setAttribute('aria-label', cell.getColumn().getDefinition().title || '입력');
-
-                    function complete(value) {
-                        if (completed) return;
-                        completed = true;
-                        success(value);
-                    }
-
-                    input.addEventListener('blur', () => {
-                        if (completed) return;
-                        window.setTimeout(() => {
-                            if (!completed && document.activeElement !== input) complete(input.value);
-                        }, 0);
-                    });
-                    input.addEventListener('keydown', event => {
-                        if (event.key === 'Enter') {
-                            event.preventDefault();
-                            complete(input.value);
-                        } else if (event.key === 'Escape') {
-                            event.preventDefault();
-                            completed = true;
+                    onRendered(() => {
+                        if (!modal) {
                             cancel();
+                            return;
                         }
+
+                        const input = modal.querySelector('.szx0se-mobile-text-modal__input');
+                        const title = modal.querySelector('.szx0se-mobile-text-modal__title');
+                        if (szx0seMobileTextModalState && modal._szx0seClose) {
+                            modal._szx0seClose(false);
+                        }
+
+                        input.value = cell.getValue() != null ? String(cell.getValue()) : '';
+                        input.inputMode = editorConfig.inputMode || 'text';
+                        title.textContent = (cell.getColumn().getDefinition().title || '입력').replace(/<br\s*\/?\s*>/gi, ' ');
+                        szx0seMobileTextModalState = { input, success, cancel };
+                        modal.classList.add('is-open');
+                        modal.setAttribute('aria-hidden', 'false');
+                        input.focus({ preventScroll: true });
+                        input.select();
                     });
 
-                    onRendered(() => input.focus({ preventScroll: true }));
-                    return input;
+                    return proxy;
                 };
             }
 
