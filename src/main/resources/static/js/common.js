@@ -1869,9 +1869,10 @@ window.addEventListener('resize', function() {
         }
 
         if (typeof Tabulator !== 'undefined') {
+            const isMobileViewport = !!(window.matchMedia && window.matchMedia('(max-width: 876px)').matches);
             Tabulator.findTable(".tabulator").forEach(table => {
                 try {
-                    if (table._aamsPreserveEditorFocusOnMobile) {
+                    if (table._aamsPreserveEditorFocusOnMobile || isMobileViewport) {
                         const el = table.element;
                         const activeEl = document.activeElement;
                         const isEditing = el && (
@@ -2716,9 +2717,7 @@ function setupTabulatorRowSelection(table, onRowChange, options = {}) {
                 if (isListEditor) {
                     const displayLabel = getCellDisplayLabel(cell);
                     const rawVal = cell.getValue();
-                    const isMobilePreserve = !!(table
-                        && table._aamsPreserveEditorFocusOnMobile
-                        && window.matchMedia
+                    const isMobilePreserve = !!(window.matchMedia
                         && window.matchMedia('(max-width: 876px)').matches);
 
                     if (input) {
@@ -2964,7 +2963,7 @@ function aamsCellEdit(e, cell) {
         table = cell.getTable();
         const row = cell.getRow();
         useNativeMobileEdit = !!(table
-            && table._aamsPreserveEditorFocusOnMobile
+            && table._aamsPreserveEditorFocusOnMobile !== false
             && window.matchMedia
             && window.matchMedia('(max-width: 876px)').matches);
         if (window.isAamsSummaryRow && window.isAamsSummaryRow(row)) {
@@ -3905,10 +3904,11 @@ window.AamsResponsive = {
             }
             clearTimeout(timer);
             timer = setTimeout(function() {
+                var isMobileViewport = !!(window.matchMedia && window.matchMedia('(max-width: 876px)').matches);
                 gridList.forEach(function(g) {
                     var actualGrid = (typeof g === 'function') ? g() : g;
                     if (actualGrid && typeof actualGrid.redraw === 'function') {
-                        if (actualGrid._aamsPreserveEditorFocusOnMobile) {
+                        if (actualGrid._aamsPreserveEditorFocusOnMobile || isMobileViewport) {
                             var el = actualGrid.element;
                             var activeEl = document.activeElement;
                             var isEditing = el && (
