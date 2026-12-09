@@ -26,8 +26,6 @@
         </div>
     </div>
 
-
-
     <!-- Page Specific Script with PowerBuilder f_dddwctl / ue_dddw_retrieve Integration -->
     <script th:inline="javascript">
         (function() {
@@ -39,11 +37,6 @@
             let cudManager = null;
             let deletedList = [];
             let isInitialized = false;
-            let isDddwRedrawPending = false;
-            let isGridResizeRedrawPending = false;
-            let szx0seResizeObserver = null;
-            let lastGridWrapperWidth = 0;
-            let lastGridWrapperHeight = 0;
 
             // DDDW Option Caches (Populated via ue_dddw_retrieve and f_dddwctl)
             let dddwOptionsMap = {
@@ -70,66 +63,10 @@
                     dddwOptionsMap.gugan = results.gugan || [];
                     dddwOptionsMap.ga = results.ga || [];
 
-                    refreshSzx0seDddwLabels();
-                });
-            }
-
-            // DDDW 비동기 수신 중 redraw가 실행되면 Tabulator가 편집 input을 교체하여
-            // 모바일 키보드와 포커스가 바로 해제된다. 편집 중에는 종료 시점까지 갱신을 보류한다.
-            function isSzx0seCellEditing() {
-                return !!(gridSzx0se
-                    && gridSzx0se.element
-                    && gridSzx0se.element.querySelector('.tabulator-cell.tabulator-editing'));
-            }
-
-            function refreshSzx0seDddwLabels() {
-                if (!gridSzx0se) return;
-
-                if (isSzx0seCellEditing()) {
-                    isDddwRedrawPending = true;
-                    return;
-                }
-
-                isDddwRedrawPending = false;
-                gridSzx0se.redraw(true);
-            }
-
-            function flushPendingSzx0seDddwRedraw() {
-                if (!gridSzx0se || isSzx0seCellEditing()) return;
-
-                if (isDddwRedrawPending) {
-                    isDddwRedrawPending = false;
-                    gridSzx0se.redraw(true);
-                }
-                if (isGridResizeRedrawPending) {
-                    isGridResizeRedrawPending = false;
-                    gridSzx0se.redraw();
-                }
-            }
-
-            function bindSzx0seSafeGridResize() {
-                const gridWrapper = pane ? pane.querySelector('.grid-table-wrapper') : null;
-                if (!gridSzx0se || !gridWrapper || typeof ResizeObserver === 'undefined') return;
-
-                lastGridWrapperWidth = Math.round(gridWrapper.getBoundingClientRect().width);
-                lastGridWrapperHeight = Math.round(gridWrapper.getBoundingClientRect().height);
-                szx0seResizeObserver = new ResizeObserver(entries => {
-                    const entry = entries[0];
-                    if (!entry) return;
-
-                    const width = Math.round(entry.contentRect.width);
-                    const height = Math.round(entry.contentRect.height);
-                    if (width === lastGridWrapperWidth && height === lastGridWrapperHeight) return;
-
-                    lastGridWrapperWidth = width;
-                    lastGridWrapperHeight = height;
-                    if (isSzx0seCellEditing()) {
-                        isGridResizeRedrawPending = true;
-                        return;
+                    if (gridSzx0se) {
+                        gridSzx0se.redraw(true);
                     }
-                    gridSzx0se.redraw();
                 });
-                szx0seResizeObserver.observe(gridWrapper);
             }
 
             function getDddwLabel(dddwKey, codeVal) {
@@ -158,6 +95,7 @@
                     height: "100%",
                     selectableRows: 1,
                     editTriggerEvent: "click",
+                    preserveEditorFocusOnMobile: true,
                     placeholder: "<span>조회된 계좌관리그룹/상품그룹 데이터가 없습니다.</span>",
                     columnDefaults: { vertAlign: "middle", headerSortTristate: true },
                     columns: [
@@ -194,6 +132,7 @@
                             editorParams: {
                                 valuesLookup: () => getDddwOptions('series_g1'),
                                 autocomplete: false,
+                                listOnEmpty: true,
                                 clearable: true,
                                 itemFormatter: f_dddwctl.get2ColItemFormatter("코드", "대분류명")
                             },
@@ -233,7 +172,7 @@
                             field: "seriesNm", 
                             hozAlign: "left", 
                             width: 160, 
-                            editor: "input",
+                            editor: "input", 
                             cellClick: aamsCellEdit,
                             cellEdited: markRowUpdated
                         },
@@ -247,6 +186,7 @@
                             editorParams: {
                                 valuesLookup: () => getDddwOptions('gugan'),
                                 autocomplete: false,
+                                listOnEmpty: true,
                                 clearable: true,
                                 itemFormatter: f_dddwctl.get2ColItemFormatter("코드", "평잔구간명")
                             },
@@ -263,6 +203,7 @@
                             editorParams: {
                                 valuesLookup: () => getDddwOptions('ga'),
                                 autocomplete: false,
+                                listOnEmpty: true,
                                 clearable: true,
                                 itemFormatter: f_dddwctl.get2ColItemFormatter("코드", "보고분류명")
                             },
@@ -318,6 +259,7 @@
                             editorParams: {
                                 valuesLookup: () => getDddwOptions('bm_gr'),
                                 autocomplete: false,
+                                listOnEmpty: true,
                                 clearable: true,
                                 itemFormatter: f_dddwctl.get2ColItemFormatter("코드", "BM그룹명")
                             },
@@ -330,9 +272,6 @@
 
                 cudManager = AamsCudManager.create(gridSzx0se);
 
-                gridSzx0se.on('cellEdited', flushPendingSzx0seDddwRedraw);
-                gridSzx0se.on('cellEditCancelled', flushPendingSzx0seDddwRedraw);
-                bindSzx0seSafeGridResize();
                 // 개발지침 규칙 8번 & 15번: setupTabulatorRowSelection 연결 (reportViewer가 없으므로 첫 행 자동 rowfocus)
                 if (typeof setupTabulatorRowSelection === 'function') {
                     setupTabulatorRowSelection(gridSzx0se);
@@ -511,6 +450,7 @@
                 if (isInitialized) return;
                 isInitialized = true;
                 initSzx0seGrid();
+                ue_dddw_retrieve();
 
                 // eb_direct_retrieve = true 명세 반영 자동 조회
                 setTimeout(() => {
