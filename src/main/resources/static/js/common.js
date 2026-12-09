@@ -3908,6 +3908,17 @@ window.AamsResponsive = {
                 gridList.forEach(function(g) {
                     var actualGrid = (typeof g === 'function') ? g() : g;
                     if (actualGrid && typeof actualGrid.redraw === 'function') {
+                        if (actualGrid._aamsPreserveEditorFocusOnMobile) {
+                            var el = actualGrid.element;
+                            var activeEl = document.activeElement;
+                            var isEditing = el && (
+                                el.querySelector('.tabulator-editing') ||
+                                (activeEl && el.contains(activeEl) && /^(INPUT|TEXTAREA|SELECT)$/i.test(activeEl.tagName))
+                            );
+                            if (isEditing) {
+                                return;
+                            }
+                        }
                         actualGrid.redraw();
                     }
                 });
