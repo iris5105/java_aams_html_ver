@@ -28,7 +28,7 @@ public class Ja050fController {
     private final Ja050fService service;
     private final MenuService menuService;
 
-    @GetMapping({"/views/w_ja050f", "/views/usportfoliomodel/w_ja050f", "/views/codemanagement/w_ja050f"})
+    @GetMapping({"/views/w_ja050f", "/views/usportfoliomodel/w_ja050f", "/views/ledgerinquiry/w_ja050f", "/views/codemanagement/w_ja050f"})
     public String view(@AuthenticationPrincipal UserPrincipal principal,
                        @RequestParam(required = false) String corpGr,
                        @CookieValue(name = "savedCorpGr", required = false) String savedCorpGr,
@@ -38,7 +38,7 @@ public class Ja050fController {
 
         model.addAttribute("corpGr", resolvedCorpGr);
         model.addAttribute("fullpgm2", menu != null ? menu.getFullpgm2() : "US Portfolio Model > 점검그룹/구분 관리");
-        return "views/usportfoliomodel/w_ja050f";
+        return "views/ledgerinquiry/w_ja050f";
     }
 
     @GetMapping("/api/usportfoliomodel/ja050f/master")

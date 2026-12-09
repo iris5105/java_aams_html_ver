@@ -81,6 +81,9 @@ window.DynamicCodeSearch = (function() {
                 seq: seq,
                 corpGr: corpGr,
                 addWhere: addWhere,
+                allCode: options.allCode,
+                allName: options.allName,
+                addRow: options.addRow,
                 initialKeyword: input.value ? input.value.trim() : "",
                 onSelect: function(selectedCode, selectedName, rowData) {
                     input.value = selectedCode;
@@ -250,8 +253,24 @@ window.DynamicCodeSearch = (function() {
             })
             .then(resData => {
                 const config = resData ? (resData.config || {}) : {};
-                const allData = resData ? (resData.list || []) : [];
-                renderModalDOM(config, allData, initialKeyword, onSelect);
+                const rawList = resData ? (resData.list || []) : [];
+                let allData = Array.isArray(rawList) ? rawList.slice() : [];
+
+                let prependCode = modalOptions.allCode != null ? String(modalOptions.allCode) : null;
+                let prependName = modalOptions.allName != null ? String(modalOptions.allName) : null;
+                if (prependCode == null && typeof modalOptions.addRow === "string" && modalOptions.addRow.includes(",")) {
+                    const parts = modalOptions.addRow.split(",");
+                    prependCode = (parts[0] || "").trim();
+                    prependName = parts.slice(1).join(",").trim();
+                }
+                if (prependCode != null && prependCode !== "") {
+                    const exists = allData.some(item => item && String(item.code || "").trim() === prependCode);
+                    if (!exists) {
+                        allData.unshift({ code: prependCode, name: prependName || prependCode });
+                    }
+                }
+
+                renderModalDOM(config, allData, initialKeyword, onSelect, modalOptions.title);
             })
             .catch(err => {
                 console.error("Failed to load code search modal data:", err);
@@ -283,8 +302,8 @@ window.DynamicCodeSearch = (function() {
     /**
      * Render the modal DOM with Tabulator grid and handle interactions
      */
-    function renderModalDOM(config, fullList, initialKeyword, onSelectCallback) {
-        let title = (config && config.cmnt) ? config.cmnt : "코드(더블클릭) 선택";
+    function renderModalDOM(config, fullList, initialKeyword, onSelectCallback, customTitle) {
+        let title = customTitle ? customTitle : ((config && config.cmnt) ? config.cmnt : "코드(더블클릭) 선택");
         if (!title.includes("선택") && !title.includes("더블클릭")) {
             title += "(더블클릭) 선택";
         }

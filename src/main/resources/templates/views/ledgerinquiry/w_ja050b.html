@@ -15,10 +15,9 @@
     <style>
         .ja050b-container .ja050b-select-sm { width: 78px; }
         .ja050b-container .ja050b-select-md { width: 86px; }
-        .ja050b-container .ja050b-code-wrap { display: inline-flex; align-items: center; gap: 4px; }
-        .ja050b-container .ja050b-tr-cd { width: 58px; text-transform: uppercase; }
+        .ja050b-container .ja050b-tr-cd { width: 58px !important; text-transform: uppercase; }
         .ja050b-container .ja050b-tr-nm { width: 145px; }
-        .ja050b-container .ja050b-fund-cd { width: 84px; text-transform: uppercase; }
+        .ja050b-container .ja050b-fund-cd { width: 84px !important; text-transform: uppercase; }
         .ja050b-container .ja050b-fund-nm { width: 165px; }
         .ja050b-container .ja050b-seq-no { width: 58px; text-align: center; }
         .ja050b-container .ja050b-seq-note { color: #dc2626; font-size: 12px; font-weight: 600; margin-left: 4px; }
@@ -49,28 +48,34 @@
                 <select class="filter-select ja050b-select-md" id="ja050bUpmuGb" data-field="upmu_gb"></select>
             </div>
 
-            <div class="filter-item">
-                <label for="ja050bTrCd">거래코드</label>
-                <div class="ja050b-code-wrap">
-                    <input type="text" class="filter-input ja050b-tr-cd" id="ja050bTrCd" maxlength="10" autocomplete="off">
-                    <button type="button" class="btn-grid-addon btn-search" id="btnJa050bTrCdSearch" title="거래코드 검색">
-                        <i class="fa-solid fa-magnifying-glass"></i>
-                    </button>
-                    <input type="text" class="result-info-value ja050b-tr-nm" id="ja050bTrNm" readonly aria-readonly="true">
-                </div>
-            </div>
+            <div th:replace="~{fragments/filter/code_search :: filter(
+                label='거래코드',
+                inputId='ja050bTrCd',
+                inputName='trCd',
+                inputClass='ja050b-tr-cd',
+                btnId='btnJa050bTrCdSearch',
+                nameId='ja050bTrNm',
+                nameClass='ja050b-tr-nm',
+                nameMode='input',
+                columnNm='tr_cd',
+                seq=1,
+                maxlength=10
+            )}"></div>
 
-            <div class="filter-item">
-                <label for="ja050bFundCd">펀드</label>
-                <div class="ja050b-code-wrap">
-                    <input type="text" class="filter-input ja050b-fund-cd" id="ja050bFundCd" maxlength="20" autocomplete="off">
-                    <button type="button" class="btn-grid-addon btn-search" id="btnJa050bFundSearch" title="펀드 검색">
-                        <i class="fa-solid fa-magnifying-glass"></i>
-                    </button>
-                    <input type="text" class="result-info-value ja050b-fund-nm" id="ja050bFundNm" readonly aria-readonly="true">
-                </div>
-                <input type="hidden" id="ja050bFundCurrency" value="">
-            </div>
+            <div th:replace="~{fragments/filter/code_search :: filter(
+                label='펀드',
+                inputId='ja050bFundCd',
+                inputName='fundCd',
+                inputClass='ja050b-fund-cd',
+                btnId='btnJa050bFundSearch',
+                nameId='ja050bFundNm',
+                nameClass='ja050b-fund-nm',
+                nameMode='input',
+                columnNm='fund_cd',
+                seq=2,
+                maxlength=20
+            )}"></div>
+            <input type="hidden" id="ja050bFundCurrency" value="">
 
             <div class="filter-item">
                 <label for="ja050bSeqNo">순번</label>
@@ -568,18 +573,39 @@
                 });
             }
 
+            function failHeaderValidation(msg, targetEl) {
+                if (window.ButtonRole && typeof window.ButtonRole.setSearchState === 'function') {
+                    window.ButtonRole.setSearchState(pane, false);
+                }
+                if (typeof showToast === 'function') showToast(msg, 'warning');
+                if (targetEl && typeof targetEl.focus === 'function') {
+                    setTimeout(function () {
+                        targetEl.focus();
+                    }, 0);
+                }
+                return false;
+            }
+
             function validateHeader() {
+                const trYmd = getYmd('YYYYMMDD');
+                const workGb = (workGbSelect && workGbSelect.value ? workGbSelect.value : '').trim();
+                const upmuGb = (upmuGbSelect && upmuGbSelect.value ? upmuGbSelect.value : '').trim();
                 const trCd = (trCdInput.value || '').trim();
                 const fundCd = (fundCdInput.value || '').trim();
+                if (!trYmd) {
+                    return failHeaderValidation('영업일자를 선택하세요.', pane.querySelector('#filterYmd'));
+                }
+                if (!workGb) {
+                    return failHeaderValidation('결산여부를 선택하세요.', workGbSelect);
+                }
+                if (!upmuGb) {
+                    return failHeaderValidation('업무구분을 선택하세요.', upmuGbSelect);
+                }
                 if (!trCd) {
-                    if (typeof showToast === 'function') showToast('거래코드를 입력/선택하세요.', 'warning');
-                    trCdInput.focus();
-                    return false;
+                    return failHeaderValidation('거래코드를 입력/선택하세요.', trCdInput);
                 }
                 if (!fundCd) {
-                    if (typeof showToast === 'function') showToast('펀드번호를 입력/선택하세요.', 'warning');
-                    fundCdInput.focus();
-                    return false;
+                    return failHeaderValidation('펀드번호를 입력/선택하세요.', fundCdInput);
                 }
                 return true;
             }
@@ -777,25 +803,38 @@
                 }
             }
 
-            // 필터 코드검색 버튼 바인딩
-            if (btnTrCdSearch) {
-                btnTrCdSearch.addEventListener('click', function () {
-                    openCodeSearch('tr_cd', 1, trCdInput.value || '', '', function (code, name) {
+            // 필터 코드검색 바인딩 (공통 DynamicCodeSearch 모듈 사용)
+            if (window.DynamicCodeSearch && typeof window.DynamicCodeSearch.bind === 'function') {
+                window.DynamicCodeSearch.bind({
+                    pane: pane,
+                    inputEl: trCdInput,
+                    btnEl: btnTrCdSearch,
+                    textEl: null,
+                    columnNm: 'tr_cd',
+                    seq: 1,
+                    getCorpGr: getCorpGr,
+                    onSelect: function (code, name) {
                         trCdInput.value = (code || '').toUpperCase();
                         trNmInput.value = name || '';
-                    });
+                    }
                 });
-            }
-
-            if (btnFundSearch) {
-                btnFundSearch.addEventListener('click', function () {
-                    const dotYmd = getYmd('YYYY.MM.DD');
-                    const rsWhere = dotYmd ? ("(haeji_ymd is null or haeji_ymd >= '" + dotYmd + "')") : '';
-                    openCodeSearch('fund_cd', 2, fundCdInput.value || '', rsWhere, function (code, name) {
+                window.DynamicCodeSearch.bind({
+                    pane: pane,
+                    inputEl: fundCdInput,
+                    btnEl: btnFundSearch,
+                    textEl: null,
+                    columnNm: 'fund_cd',
+                    seq: 2,
+                    getCorpGr: getCorpGr,
+                    addWhere: function () {
+                        const dotYmd = getYmd('YYYY.MM.DD');
+                        return dotYmd ? ("(haeji_ymd is null or haeji_ymd >= '" + dotYmd + "')") : '';
+                    },
+                    onSelect: function (code, name) {
                         fundCdInput.value = (code || '').toUpperCase();
                         fundNmInput.value = name || '';
                         fetchFundCurrency(fundCdInput.value);
-                    });
+                    }
                 });
             }
 
@@ -839,7 +878,6 @@
                 fundNmInput.value = '';
                 fundCurrencyInput.value = '';
                 seqNoInput.value = '0';
-                addNewRow(true);
                 if (typeof showToast === 'function') {
                     showToast('화면이 초기화되었습니다.', 'info');
                 }
@@ -853,9 +891,7 @@
 
             // 초기화 실행
             initGrid();
-            loadDropdowns().then(function () {
-                addNewRow(true);
-            });
+            loadDropdowns();
             loadHighlightDates();
         })();
     </script>

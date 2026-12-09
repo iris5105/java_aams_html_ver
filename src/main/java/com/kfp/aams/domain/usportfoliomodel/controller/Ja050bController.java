@@ -32,7 +32,7 @@ public class Ja050bController {
     private final WorkDateService workDateService;
     private final MenuService menuService;
 
-    @GetMapping({"/views/w_ja050b", "/views/usportfoliomodel/w_ja050b", "/views/systemmanagement/w_ja050b"})
+    @GetMapping({"/views/w_ja050b", "/views/usportfoliomodel/w_ja050b", "/views/ledgerinquiry/w_ja050b", "/views/systemmanagement/w_ja050b"})
     public String view(
             @RequestParam(required = false) String corpGr,
             @RequestParam(required = false) String pgmId,
@@ -59,7 +59,7 @@ public class Ja050bController {
         model.addAttribute("ymd", workDate);
         model.addAttribute("pgmId", resolvedPgmId);
         model.addAttribute("fullpgm2", fullpgm2);
-        return "views/usportfoliomodel/w_ja050b";
+        return "views/ledgerinquiry/w_ja050b";
     }
 
     @GetMapping("/api/usportfoliomodel/ja050b/list")

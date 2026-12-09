@@ -32,7 +32,7 @@ public class Ja051cController {
     private final MenuService menuService;
     private final WorkDateService workDateService;
 
-    @GetMapping({"/views/w_ja051c", "/views/usportfoliomodel/w_ja051c", "/views/systemmanagement/w_ja051c"})
+    @GetMapping({"/views/w_ja051c", "/views/usportfoliomodel/w_ja051c", "/views/ledgerinquiry/w_ja051c", "/views/systemmanagement/w_ja051c"})
     public String view(@AuthenticationPrincipal UserPrincipal principal,
                        @RequestParam(required = false) String corpGr,
                        @CookieValue(name = "savedCorpGr", required = false) String savedCorpGr,
@@ -45,7 +45,7 @@ public class Ja051cController {
         model.addAttribute("workDate", workDate);
         model.addAttribute("ymd", workDate);
         model.addAttribute("fullpgm2", menu != null ? menu.getFullpgm2() : "US Portfolio Model > 핀케치 주문자료 발송");
-        return "views/usportfoliomodel/w_ja051c";
+        return "views/ledgerinquiry/w_ja051c";
     }
 
     @GetMapping("/api/usportfoliomodel/ja051c/master")

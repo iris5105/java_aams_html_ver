@@ -56,7 +56,7 @@ public class Ja051dController {
         model.addAttribute("corpGr", resolvedCorpGr);
         model.addAttribute("pgmId", resolvedPgmId);
         model.addAttribute("fullpgm2", fullpgm2);
-        return "views/usportfoliomodel/w_ja051d";
+        return "views/ledgerinquiry/w_ja051d";
     }
 
     @GetMapping("/api/usportfoliomodel/ja051d/list")

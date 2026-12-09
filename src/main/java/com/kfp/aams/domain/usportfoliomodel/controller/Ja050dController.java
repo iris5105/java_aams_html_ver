@@ -62,7 +62,7 @@ public class Ja050dController {
         model.addAttribute("isAdminOrAams", isAdminOrAams);
         model.addAttribute("pgmId", resolvedPgmId);
         model.addAttribute("fullpgm2", fullpgm2);
-        return "views/usportfoliomodel/w_ja050d";
+        return "views/ledgerinquiry/w_ja050d";
     }
 
     private String resolveCorpGr(String corpGr, String cookieCorpGr, UserPrincipal principal) {

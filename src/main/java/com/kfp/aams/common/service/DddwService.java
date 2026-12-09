@@ -251,8 +251,10 @@ public class DddwService {
             sqlWhere = sqlWhere.replaceAll("(?i)'+:corp_gr'+", "'" + rawCorpGr + "'");
             sqlWhere = sqlWhere.replaceAll("(?i):corp_gr", "'" + rawCorpGr + "'");
 
-            if (extraWhere.toLowerCase().replaceAll("\\s+", "").contains("corp_gr='" + rawCorpGr.toLowerCase() + "'") ||
-                extraWhere.toLowerCase().replaceAll("\\s+", "").contains("corp_gr=" + rawCorpGr.toLowerCase())) {
+            // Only remove an exact duplicate. A nested query may legitimately include corp_gr.
+            String normalizedExtraWhere = extraWhere.toLowerCase().replaceAll("\\s+", "");
+            if (normalizedExtraWhere.equals("corp_gr='" + rawCorpGr.toLowerCase() + "'") ||
+                normalizedExtraWhere.equals("corp_gr=" + rawCorpGr.toLowerCase())) {
                 extraWhere = "";
             }
         }

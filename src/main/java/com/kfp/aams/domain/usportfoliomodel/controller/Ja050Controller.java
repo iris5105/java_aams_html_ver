@@ -28,7 +28,7 @@ public class Ja050Controller {
     private final MenuService menuService;
     private final WorkDateService workDateService;
 
-    @GetMapping({"/views/w_ja050", "/views/usportfoliomodel/w_ja050", "/views/systemmanagement/w_ja050"})
+    @GetMapping({"/views/w_ja050", "/views/usportfoliomodel/w_ja050", "/views/ledgerinquiry/w_ja050", "/views/systemmanagement/w_ja050"})
     public String view(@AuthenticationPrincipal UserPrincipal principal,
                        @RequestParam(required = false) String corpGr,
                        @CookieValue(name = "savedCorpGr", required = false) String savedCorpGr,
@@ -41,7 +41,7 @@ public class Ja050Controller {
         model.addAttribute("workDate", workDate);
         model.addAttribute("ymd", workDate);
         model.addAttribute("fullpgm2", menu != null ? menu.getFullpgm2() : "US Portfolio Model > 자가진단");
-        return "views/usportfoliomodel/w_ja050";
+        return "views/ledgerinquiry/w_ja050";
     }
 
     @GetMapping("/api/usportfoliomodel/ja050/master")

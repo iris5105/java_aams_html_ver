@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.kfp.aams.domain.reportmanagement.mapper.Ja060bMapper">
+
+    <resultMap id="Ja060bResultMap" type="com.kfp.aams.domain.reportmanagement.dto.Ja060bDto">
+        <result property="chk" column="CHK"/>
+        <result property="fundCd" column="FUND_CD"/>
+        <result property="fundNm" column="FUND_NM"/>
+        <result property="fstSeoljYmd" column="FST_SEOLJ_YMD"/>
+        <result property="haejiYmd" column="HAEJI_YMD"/>
+        <result property="sintakGigan" column="SINTAK_GIGAN"/>
+        <result property="jaMgCd" column="JA_MG_CD"/>
+        <result property="bfGyulYmd" column="BF_GYUL_YMD"/>
+        <result property="afGyulYmd" column="AF_GYUL_YMD"/>
+        <result property="createDt" column="CREATE_DT"/>
+        <result property="reCreateDt" column="RE_CREATE_DT"/>
+        <result property="reCreateBigo" column="RE_CREATE_BIGO"/>
+    </resultMap>
+
+    <select id="selectMaxSicsFundYmd" resultType="string">
+        SELECT TO_CHAR(MAX(YMD), 'YYYY-MM-DD')
+          FROM SICS_FUND
+         WHERE CORP_GR = #{corpGr}
+    </select>
+
+    <select id="selectPrevSicsFundYmd" resultType="string">
+        SELECT TO_CHAR(MAX(YMD), 'YYYY-MM-DD')
+          FROM SICS_FUND
+         WHERE CORP_GR = #{corpGr}
+           AND YMD &lt; TO_DATE(REPLACE(REPLACE(#{toYmd}, '-', ''), '.', ''), 'YYYYMMDD')
+    </select>
+
+    <select id="selectMinFstSeoljYmd" resultType="string">
+        SELECT TO_CHAR(MIN(FST_SEOLJ_YMD), 'YYYY-MM-DD')
+          FROM SZM0IA
+         WHERE CORP_GR = #{corpGr}
+    </select>
+
+    <select id="selectList" resultMap="Ja060bResultMap">
+        SELECT CASE WHEN sf.CREATE_DT IS NULL THEN '1' ELSE '0' END  AS CHK
+             , t1.FUND_CD                                            AS FUND_CD
+             , t1.FUND_NM                                            AS FUND_NM
+             , TO_CHAR(t1.FST_SEOLJ_YMD, 'YYYY.MM.DD')               AS FST_SEOLJ_YMD
+             , TO_CHAR(t1.HAEJI_YMD, 'YYYY.MM.DD')                   AS HAEJI_YMD
+             , t1.SINTAK_GIGAN                                       AS SINTAK_GIGAN
+             , t1.MG_CD                                              AS JA_MG_CD
+             , TO_CHAR(gi.BF_GYUL_YMD, 'YYYY.MM.DD')                 AS BF_GYUL_YMD
+             , TO_CHAR(NVL(gi.HAEJI_YMD - 1, gi.AF_GYUL_YMD), 'YYYY.MM.DD') AS AF_GYUL_YMD
+             , TO_CHAR(sf.CREATE_DT, 'MM.DD HH24:MI:SS')             AS CREATE_DT
+             , TO_CHAR(sf.RE_CREATE_DT, 'MM.DD HH24:MI:SS')          AS RE_CREATE_DT
+             , sf.RE_CREATE_BIGO                                     AS RE_CREATE_BIGO
+          FROM SZM0IA t1
+          LEFT OUTER JOIN SICS_FUND sf
+            ON sf.CORP_GR = t1.CORP_GR
+           AND sf.YMD     = TO_DATE(REPLACE(REPLACE(#{toYmd}, '-', ''), '.', ''), 'YYYYMMDD')
+           AND sf.FUND_CD = t1.FUND_CD
+          JOIN SZM0GI gi
+            ON gi.CORP_GR = t1.CORP_GR
+           AND gi.FUND_CD = t1.FUND_CD
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.FST_SEOLJ_YMD &lt;= TO_DATE(REPLACE(REPLACE(#{toYmd}, '-', ''), '.', ''), 'YYYYMMDD')
+           AND NVL(t1.HAEJI_YMD, TO_DATE(REPLACE(REPLACE(#{toYmd}, '-', ''), '.', ''), 'YYYYMMDD') + 1)
+               &gt; TO_DATE(REPLACE(REPLACE(#{toYmd}, '-', ''), '.', ''), 'YYYYMMDD')
+           AND t1.MG_CD LIKE #{mgCd}
+           AND TO_DATE(REPLACE(REPLACE(#{toYmd}, '-', ''), '.', ''), 'YYYYMMDD')
+               BETWEEN (gi.BF_GYUL_YMD + 1) AND gi.AF_GYUL_YMD
+         ORDER BY CASE WHEN sf.CREATE_DT IS NULL THEN '1' ELSE '0' END
+                , t1.MG_CD
+                , t1.FUND_CD
+    </select>
+
+    <select id="callSrJa060b" statementType="CALLABLE">
+        {CALL SR_JA060B(
+            #{corpGr, mode=IN, jdbcType=VARCHAR},
+            #{fundCd, mode=IN, jdbcType=VARCHAR},
+            #{tymd,   mode=IN, jdbcType=DATE},
+            #{reGu,   mode=IN, jdbcType=VARCHAR},
+            #{sbnm,   mode=IN, jdbcType=VARCHAR},
+            #{msg,    mode=OUT, jdbcType=VARCHAR}
+        )}
+    </select>
+
+</mapper>

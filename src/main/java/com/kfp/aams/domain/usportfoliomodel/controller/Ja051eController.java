@@ -66,7 +66,7 @@ public class Ja051eController {
         model.addAttribute("ymd", workDate);
         model.addAttribute("pgmId", resolvedPgmId);
         model.addAttribute("fullpgm2", fullpgm2);
-        return "views/usportfoliomodel/w_ja051e";
+        return "views/ledgerinquiry/w_ja051e";
     }
 
     @GetMapping("/api/usportfoliomodel/ja051e/list")

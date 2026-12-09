@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<!--
+    W_JA060A: 명세서 주석/텍스트 관리 (w_winpage)
+    PowerBuilder 원본:
+      - w_ja060a.srw (eb_direct_retrieve = true)
+      - dw_c: dc_ftymd (명세서기준구간: f_bungi_ymd(-13) ~ f_bungi_ymd(-1))
+      - dw_list: d_ja060a1.srd (SPT1TX)
+      - 우측 상단: 안내 (rte_func)
+      - 우측 하단: 상세 텍스트 에디터 (mle_detail)
+-->
+<div class="view-container layout-split ja060a-container layout-mobile-stack-container"
+     th:fragment="ja060aView"
+     data-pgm-id="W_JA060A"
+     th:data-initial-fymd="${fYmd}"
+     th:data-initial-tymd="${tYmd}"
+     th:data-work-date="${workDate}"
+     th:data-corp-gr="${corpGr}">
+
+    <style>
+        .ja060a-container .ja060a-editor-pane {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            min-height: 0;
+            overflow: hidden;
+        }
+        .ja060a-container .ja060a-guide-box {
+            flex: 0 0 auto;
+            padding: 8px 12px;
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            font-size: 12px;
+            color: #334155;
+            line-height: 1.45;
+        }
+        .ja060a-container .ja060a-detail-box {
+            flex: 1 1 0;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+            border: 1px solid #cbd5e1;
+            background: #ffffff;
+            overflow: hidden;
+        }
+        .ja060a-container .ja060a-textarea {
+            flex: 1;
+            width: 100%;
+            border: none;
+            resize: none;
+            padding: 10px 12px;
+            font-family: 'D2Coding', 'Consolas', monospace;
+            font-size: 13px;
+            line-height: 1.5;
+            background-color: #f1f5f9;
+            color: #0f172a;
+            outline: none;
+            box-sizing: border-box;
+        }
+        .ja060a-container .ja060a-textarea.is-editable {
+            background-color: #f0ffff;
+        }
+        .ja060a-container .ja060a-file-cell {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            width: 100%;
+        }
+        .ja060a-container .ja060a-file-btn {
+            border: 1px solid #cbd5e1;
+            background: #ffffff;
+            color: #334155;
+            border-radius: 3px;
+            padding: 1px 5px;
+            font-size: 11px;
+            cursor: pointer;
+            line-height: 1.2;
+        }
+        .ja060a-container .ja060a-file-btn:hover {
+            background: #eff6ff;
+            border-color: #3b82f6;
+            color: #1d4ed8;
+        }
+        @media (max-width: 876px) {
+            .ja060a-container .ja060a-detail-box {
+                flex: 0 0 auto !important;
+                height: 280px !important;
+                min-height: 240px !important;
+            }
+            .ja060a-container .ja060a-textarea {
+                min-height: 0 !important;
+            }
+        }
+    </style>
+
+    <!-- 1. 상단 공통 툴바 -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- 2. 상단 필터바 (dc_ftymd: 명세서기준구간) -->
+    <div class="filter-bar">
+        <div class="filter-left">
+            <div th:replace="~{fragments/filter/dc_ftymd :: filter(label='명세서기준구간')}"></div>
+        </div>
+    </div>
+
+    <!-- 3. 메인 좌우 분할 레이아웃 (좌: 명세서 주석 목록, 우: 안내 + 상세 내용 에디터) -->
+    <div class="layout-split-h split-body layout-mobile-stack" data-split-key="W_JA060A" data-default-ratio="58:42">
+        <!-- 좌측 마스터 그리드 -->
+        <div class="pane-left left-pane aams-grid-frame-owner">
+            <div class="pane-header">
+                <span class="fw-bold small text-secondary"><i class="fa-solid fa-file-lines me-1"></i> 명세서 주석 목록</span>
+            </div>
+            <div class="pane-body">
+                <div id="ja060a-grid" class="tabulator-aams-grid"></div>
+            </div>
+        </div>
+
+        <div class="split-gutter-h" aria-hidden="true"></div>
+
+        <!-- 우측 안내 및 상세 텍스트 에디터 -->
+        <div class="pane-right right-pane ja060a-editor-pane">
+            <div class="ja060a-guide-box">
+                <i class="fa-solid fa-circle-info text-primary me-1"></i>
+                작업기준월 전후 1개월 이내의 자료 및 신규 행만 수정할 수 있습니다. (자료구분 <b>00</b>인 경우 파일 첨부 가능, 관리번호 <b>%</b>는 전체 적용)
+            </div>
+            <div class="ja060a-detail-box">
+                <div class="pane-header">
+                    <span class="fw-bold small text-secondary"><i class="fa-solid fa-pen-to-square me-1"></i> 상세 내용</span>
+                </div>
+                <textarea id="ja060aDetailText" class="ja060a-textarea" spellcheck="false" readonly></textarea>
+            </div>
+        </div>
+    </div>
+
+    <input type="file" id="ja060aFileInput" accept=".pdf,*/*" style="display: none;" />
+
+    <script th:inline="javascript">
+        (function () {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+            if (!pane) return;
+
+            const initialFYmd = /*[[${fYmd}]]*/ '';
+            const initialTYmd = /*[[${tYmd}]]*/ '';
+            const workDate = /*[[${workDate}]]*/ '';
+            const serverCorpGr = /*[[${corpGr}]]*/ '';
+            const apiBase = '/api/usportfoliomodel/ja060a';
+
+            const detailTextEl = pane.querySelector('#ja060aDetailText');
+            const fileInputEl = pane.querySelector('#ja060aFileInput');
+
+            let grid = null;
+            let isInitialized = false;
+            let selectedRow = null;
+            let pendingUploadRow = null;
+            let textGbOptions = [];
+            let textGbMap = {};
+
+            const fetchJson = (url, options) => (typeof window.safeFetchJson === 'function')
+                ? window.safeFetchJson(url, options)
+                : fetch(url, options).then(r => r.json());
+
+            function getCorpGr() {
+                return (typeof window.resolveCorpGr === 'function' ? window.resolveCorpGr(pane) : '') || serverCorpGr;
+            }
+
+            function getTodayDot() {
+                const d = new Date();
+                const y = d.getFullYear();
+                const m = String(d.getMonth() + 1).padStart(2, '0');
+                const day = String(d.getDate()).padStart(2, '0');
+                return `${y}.${m}.${day}`;
+            }
+
+            function getLastDayOfWorkMonth() {
+                const base = (workDate || getTodayDot()).replace(/\./g, '-').trim();
+                const parts = base.split('-');
+                if (parts.length >= 2) {
+                    const y = parseInt(parts[0], 10);
+                    const m = parseInt(parts[1], 10);
+                    if (Number.isFinite(y) && Number.isFinite(m)) {
+                        const last = new Date(y, m, 0);
+                        return `${last.getFullYear()}.${String(last.getMonth() + 1).padStart(2, '0')}.${String(last.getDate()).padStart(2, '0')}`;
+                    }
+                }
+                return getTodayDot();
+            }
+
+            function isRowEditable(rowOrData) {
+                const d = (rowOrData && typeof rowOrData.getData === 'function') ? rowOrData.getData() : rowOrData;
+                if (!d) return false;
+                return !!(d.isNew || Number(d.pVisible) === 1);
+            }
+
+            function loadTextGbDddw() {
+                if (typeof window.f_dddwctl !== 'function') return Promise.resolve();
+                return window.f_dddwctl('text_gb', getCorpGr() || '', '', 1, "sebu_cd not like '9%'")
+                    .then(function (list) {
+                        textGbOptions = Array.isArray(list) ? list.map(function (item) {
+                            const code = String(item.code != null ? item.code : (item.cd != null ? item.cd : '')).trim();
+                            const name = String(item.name != null ? item.name : (item.dscr != null ? item.dscr : code)).trim();
+                            return { label: name, value: code };
+                        }) : [];
+                        textGbMap = {};
+                        textGbOptions.forEach(o => { textGbMap[o.value] = o.label; });
+                        if (grid) {
+                            grid.updateColumnDefinition('textGb', {
+                                editorParams: {
+                                    values: textGbOptions,
+                                    itemFormatter: (typeof window.f_dddwctl.get2ColItemFormatter === 'function')
+                                        ? window.f_dddwctl.get2ColItemFormatter()
+                                        : undefined
+                                }
+                            });
+                            grid.redraw(true);
+                        }
+                    })
+                    .catch(function () {});
+            }
+
+            function syncEditorWithRow(row) {
+                selectedRow = row || null;
+                if (!detailTextEl) return;
+                if (!row) {
+                    detailTextEl.value = '';
+                    detailTextEl.readOnly = true;
+                    detailTextEl.classList.remove('is-editable');
+                    return;
+                }
+                const d = row.getData() || {};
+                const editable = isRowEditable(d);
+                detailTextEl.value = d.text || '';
+                detailTextEl.readOnly = !editable;
+                detailTextEl.classList.toggle('is-editable', editable);
+            }
+
+            function openFundCodeSearchForRow(row) {
+                if (!row || !isRowEditable(row)) return;
+                const d = row.getData() || {};
+                if (!window.DynamicCodeSearch || typeof window.DynamicCodeSearch.openModal !== 'function') return;
+
+                window.DynamicCodeSearch.openModal({
+                    columnNm: 'fund_cd',
+                    seq: 2,
+                    corpGr: getCorpGr(),
+                    title: '투자모델',
+                    initialKeyword: d.fsCd || '',
+                    allCode: '%',
+                    allName: '전체',
+                    onSelect: function (code, name) {
+                        row.update({
+                            fsCd: (code || '').trim(),
+                            xxFsCd: name || '',
+                            isUpdated: !d.isNew,
+                            rowStatus: d.isNew ? 'C' : 'U'
+                        });
+                    }
+                });
+            }
+
+            function triggerUploadForRow(row) {
+                if (!row || !fileInputEl) return;
+                const d = row.getData() || {};
+                if (d.isNew) {
+                    if (typeof window.showToast === 'function') window.showToast('먼저 행을 저장한 후 파일을 첨부해주세요.', 'warning');
+                    return;
+                }
+                pendingUploadRow = row;
+                fileInputEl.value = '';
+                fileInputEl.click();
+            }
+
+            function downloadAttachment(row) {
+                if (!row) return;
+                const d = row.getData() || {};
+                const url = `${apiBase}/download?corpGr=${encodeURIComponent(getCorpGr())}&fsGb=${encodeURIComponent(d.fsGb || 'F')}&fsCd=${encodeURIComponent(d.fsCd || '')}&ymd=${encodeURIComponent(d.ymd || '')}&textGb=${encodeURIComponent(d.textGb || '')}`;
+                window.location.href = url;
+            }
+
+            function openYmdPicker(e, cell) {
+                e.stopPropagation();
+                const row = cell.getRow();
+                if (!isRowEditable(row)) return;
+                if (!window.AamsCalendar || typeof window.AamsCalendar.pickDate !== 'function') {
+                    if (typeof window.showToast === 'function') window.showToast('달력 기능을 불러오지 못했습니다.', 'warning');
+                    return;
+                }
+                const d = row.getData() || {};
+                const target = row.getCell('ymd');
+                window.AamsCalendar.pickDate(target ? target.getValue() : '', function (selectedYmd) {
+                    row.update({
+                        ymd: selectedYmd,
+                        isUpdated: !d.isNew,
+                        rowStatus: d.isNew ? 'C' : 'U'
+                    });
+                }, e.target, { pane: pane, format: 'dot', title: '명세서 기준일' });
+            }
+
+            function initGrid() {
+                const el = pane.querySelector('#ja060a-grid');
+                if (!el) return;
+
+                grid = new Tabulator(el, {
+                    layout: "fitDataFill",
+                    height: "100%",
+                    placeholder: "조회된 데이터가 없습니다.",
+                    selectableRows: 1,
+                    columnDefaults: { vertAlign: "middle" },
+                    columns: [
+                        { title: "No.", headerSort: false, formatter: "rownum", hozAlign: "center", width: 45, resizable: false, widthGrow: 0 },
+                        {
+                            title: "명세서\n기준일",
+                            field: "ymd",
+                            width: 100,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            editor: "input",
+                            editable: cell => isRowEditable(cell.getRow()),
+                            cellClick: function (e, cell) {
+                                if (isRowEditable(cell.getRow()) && typeof window.aamsCellEdit === 'function') {
+                                    window.aamsCellEdit(e, cell);
+                                }
+                            }
+                        },
+                        {
+                            title: "",
+                            headerSort: false,
+                            width: 34,
+                            hozAlign: "center",
+                            resizable: false,
+                            widthGrow: 0,
+                            formatter: function (cell) {
+                                const dis = isRowEditable(cell.getRow()) ? '' : ' disabled';
+                                return `<button type="button" class="btn-grid-addon btn-cal${dis}" title="명세서 기준일 선택"${dis}><i class="fa-regular fa-calendar-days"></i></button>`;
+                            },
+                            cellClick: function (e, cell) {
+                                openYmdPicker(e, cell);
+                            }
+                        },
+                        {
+                            title: "자료구분",
+                            field: "textGb",
+                            width: 145,
+                            hozAlign: "left",
+                            headerHozAlign: "center",
+                            editor: "list",
+                            editable: cell => isRowEditable(cell.getRow()),
+                            editorParams: {
+                                values: textGbOptions,
+                                itemFormatter: (window.f_dddwctl && typeof window.f_dddwctl.get2ColItemFormatter === 'function')
+                                    ? window.f_dddwctl.get2ColItemFormatter()
+                                    : undefined
+                            },
+                            formatter: function (cell) {
+                                const v = String(cell.getValue() || '').trim();
+                                return textGbMap[v] || v || '';
+                            },
+                            cellClick: function (e, cell) {
+                                if (isRowEditable(cell.getRow()) && typeof window.aamsCellEdit === 'function') {
+                                    window.aamsCellEdit(e, cell);
+                                }
+                            }
+                        },
+                        {
+                            title: "관리번호",
+                            field: "fsCd",
+                            width: 92,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            editor: "input",
+                            editable: cell => isRowEditable(cell.getRow()),
+                            cellClick: function (e, cell) {
+                                if (isRowEditable(cell.getRow()) && typeof window.aamsCellEdit === 'function') {
+                                    window.aamsCellEdit(e, cell);
+                                }
+                            }
+                        },
+                        {
+                            title: "",
+                            headerSort: false,
+                            width: 34,
+                            hozAlign: "center",
+                            resizable: false,
+                            widthGrow: 0,
+                            formatter: function (cell) {
+                                const dis = isRowEditable(cell.getRow()) ? '' : ' disabled';
+                                return `<button type="button" class="btn-grid-addon btn-search"${dis} title="펀드/관리번호 검색"><i class="fa-solid fa-magnifying-glass"></i></button>`;
+                            },
+                            cellClick: function (e, cell) {
+                                e.stopPropagation();
+                                openFundCodeSearchForRow(cell.getRow());
+                            }
+                        },
+                        {
+                            title: "고객명",
+                            field: "xxFsCd",
+                            minWidth: 160,
+                            widthGrow: 2,
+                            hozAlign: "left",
+                            headerHozAlign: "center"
+                        },
+                        {
+                            title: "첨부\n파일",
+                            field: "loadExp",
+                            width: 115,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            formatter: function (cell) {
+                                const d = cell.getRow().getData() || {};
+                                const editable = isRowEditable(d);
+                                const canAdd = (String(d.textGb || '').trim() === '00' && editable);
+                                const hasFile = Number(d.pFile) === 1 || (d.loadExp && String(d.loadExp).trim() !== '');
+                                let html = '<span class="ja060a-file-cell">';
+                                if (canAdd) {
+                                    html += '<button type="button" class="ja060a-file-btn btn-upload" title="파일 첨부"><i class="fa-solid fa-paperclip"></i></button>';
+                                }
+                                if (hasFile) {
+                                    html += `<button type="button" class="ja060a-file-btn btn-download" title="파일 다운로드"><i class="fa-solid fa-folder-open me-1"></i>${window.escapeHtml ? window.escapeHtml(d.loadExp || 'file') : (d.loadExp || 'file')}</button>`;
+                                }
+                                html += '</span>';
+                                return html;
+                            },
+                            cellClick: function (e, cell) {
+                                const uploadBtn = e.target.closest('.btn-upload');
+                                const downloadBtn = e.target.closest('.btn-download');
+                                if (uploadBtn) {
+                                    e.stopPropagation();
+                                    triggerUploadForRow(cell.getRow());
+                                } else if (downloadBtn) {
+                                    e.stopPropagation();
+                                    downloadAttachment(cell.getRow());
+                                }
+                            }
+                        }
+                    ]
+                });
+
+                grid.on("rowClick", function (e, row) {
+                    row.select();
+                    syncEditorWithRow(row);
+                });
+
+                grid.on("rowSelectionChanged", function (data, rows) {
+                    if (rows && rows.length > 0) {
+                        syncEditorWithRow(rows[0]);
+                    } else {
+                        syncEditorWithRow(null);
+                    }
+                });
+
+                grid.on("cellEdited", function (cell) {
+                    const row = cell.getRow();
+                    const d = row.getData() || {};
+                    const updates = {
+                        isUpdated: !d.isNew,
+                        rowStatus: d.isNew ? 'C' : 'U'
+                    };
+                    if (cell.getField() === 'fsCd') {
+                        const val = String(cell.getValue() || '').trim();
+                        if (val === '%') {
+                            updates.xxFsCd = '전체';
+                        }
+                    }
+                    row.update(updates);
+                });
+            }
+
+            function loadData() {
+                const fYmd = (typeof window.getFilterFymd === 'function') ? window.getFilterFymd(pane) : '';
+                if (!fYmd) {
+                    if (typeof window.showToast === 'function') window.showToast('명세서 기준 시작일자를 선택하세요.', 'warning');
+                    return;
+                }
+
+                syncEditorWithRow(null);
+                fetchJson(`${apiBase}/list?corpGr=${encodeURIComponent(getCorpGr())}&fYmd=${encodeURIComponent(fYmd)}`)
+                    .then(function (data) {
+                        if (data === null) {
+                            if (typeof window.showToast === 'function') window.showToast('조회 중 오류가 발생했습니다.', 'error');
+                            return;
+                        }
+                        const list = Array.isArray(data) ? data.map(item => Object.assign({}, item, {
+                            origFsGb: item.fsGb,
+                            origFsCd: item.fsCd,
+                            origYmd: item.ymd,
+                            origTextGb: item.textGb,
+                            isNew: false,
+                            isUpdated: false,
+                            isDeleted: false
+                        })) : [];
+
+                        if (window.ButtonRole && typeof window.ButtonRole.setSearchState === 'function') {
+                            window.ButtonRole.setSearchState(pane, true);
+                        }
+                        if (!grid) return;
+                        grid.setData(list).then(function () {
+                            if (list.length > 0) {
+                                const rows = grid.getRows();
+                                if (rows.length > 0) {
+                                    rows[0].select();
+                                    syncEditorWithRow(rows[0]);
+                                }
+                            }
+                        });
+                    });
+            }
+
+            function addNewRow() {
+                if (!grid) return;
+                const rows = grid.getRows();
+                const refData = selectedRow ? selectedRow.getData() : (rows.length > 0 ? rows[0].getData() : null);
+                const newRow = {
+                    corpGr: getCorpGr(),
+                    fsGb: 'F',
+                    fsCd: '',
+                    xxFsCd: '',
+                    ymd: refData ? (refData.ymd || getLastDayOfWorkMonth()) : getLastDayOfWorkMonth(),
+                    textGb: refData ? (refData.textGb || '') : '',
+                    text: '',
+                    textGr: getTodayDot(),
+                    loadExp: '',
+                    pVisible: 1,
+                    pFile: 0,
+                    isNew: true,
+                    isUpdated: false,
+                    isDeleted: false,
+                    rowStatus: 'C'
+                };
+                grid.addRow(newRow, true).then(function (row) {
+                    if (row) {
+                        grid.deselectRow();
+                        row.select();
+                        syncEditorWithRow(row);
+                    }
+                });
+            }
+
+            function copySelectedRow() {
+                if (!grid) return;
+                if (!selectedRow) {
+                    if (typeof window.showToast === 'function') window.showToast('복사할 행을 먼저 선택하세요.', 'warning');
+                    return;
+                }
+                const src = selectedRow.getData() || {};
+                const tYmd = (typeof window.getFilterTymd === 'function') ? window.getFilterTymd(pane, 'YYYY.MM.DD') : '';
+                const keepText = ['51', '52', '8'].some(k => String(src.textGb || '').includes(k));
+                const copied = {
+                    corpGr: getCorpGr(),
+                    fsGb: src.fsGb || 'F',
+                    fsCd: src.fsCd || '',
+                    xxFsCd: src.xxFsCd || '',
+                    ymd: tYmd || src.ymd || getLastDayOfWorkMonth(),
+                    textGb: src.textGb || '',
+                    text: keepText ? (src.text || '') : '',
+                    textGr: getTodayDot(),
+                    loadExp: null,
+                    pVisible: 1,
+                    pFile: 0,
+                    isNew: true,
+                    isUpdated: false,
+                    isDeleted: false,
+                    rowStatus: 'C'
+                };
+                grid.addRow(copied, true).then(function (row) {
+                    if (row) {
+                        grid.deselectRow();
+                        row.select();
+                        syncEditorWithRow(row);
+                    }
+                });
+            }
+
+            function deleteSelectedRow() {
+                if (!grid || !selectedRow) {
+                    if (typeof window.showToast === 'function') window.showToast('삭제할 행을 먼저 선택하세요.', 'warning');
+                    return;
+                }
+                const d = selectedRow.getData() || {};
+                if (d.isNew) {
+                    selectedRow.delete();
+                } else {
+                    selectedRow.update({ isDeleted: true, rowStatus: 'D' });
+                    selectedRow.getElement().style.display = 'none';
+                }
+                syncEditorWithRow(null);
+            }
+
+            function saveData() {
+                if (!grid) return;
+                const allRows = grid.getData();
+                const changed = allRows.filter(d => d && (d.isNew || d.isUpdated || d.isDeleted));
+                if (changed.length === 0) {
+                    if (typeof window.showToast === 'function') window.showToast('변경된 내역이 없습니다.', 'info');
+                    return;
+                }
+
+                for (let i = 0; i < changed.length; i++) {
+                    const r = changed[i];
+                    if (r.isDeleted) continue;
+                    if (!r.ymd || !String(r.ymd).trim()) {
+                        if (typeof window.showToast === 'function') window.showToast('명세서 기준일을 입력하세요.', 'warning');
+                        return;
+                    }
+                    if (!r.textGb || !String(r.textGb).trim()) {
+                        if (typeof window.showToast === 'function') window.showToast('자료구분을 선택하세요.', 'warning');
+                        return;
+                    }
+                    if (!r.fsCd || !String(r.fsCd).trim()) {
+                        if (typeof window.showToast === 'function') window.showToast('관리번호를 입력하세요.', 'warning');
+                        return;
+                    }
+                }
+
+                fetchJson(`${apiBase}/save?corpGr=${encodeURIComponent(getCorpGr())}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(changed)
+                }).then(function (res) {
+                    if (!res || !res.success) {
+                        if (typeof window.showToast === 'function') window.showToast((res && res.error) || '저장에 실패했습니다.', 'error');
+                        return;
+                    }
+                    if (typeof window.showToast === 'function') window.showToast(res.message || '저장되었습니다.', 'success');
+                    loadData();
+                });
+            }
+
+            function bindEvents() {
+                if (detailTextEl) {
+                    detailTextEl.addEventListener('input', function () {
+                        if (!selectedRow || !isRowEditable(selectedRow)) return;
+                        const d = selectedRow.getData() || {};
+                        selectedRow.update({
+                            text: detailTextEl.value,
+                            textGr: getTodayDot(),
+                            isUpdated: !d.isNew,
+                            rowStatus: d.isNew ? 'C' : 'U'
+                        });
+                    });
+                }
+
+                if (fileInputEl) {
+                    fileInputEl.addEventListener('change', function () {
+                        const file = fileInputEl.files && fileInputEl.files[0];
+                        const row = pendingUploadRow;
+                        pendingUploadRow = null;
+                        if (!file || !row) return;
+
+                        const d = row.getData() || {};
+                        const formData = new FormData();
+                        formData.append('corpGr', getCorpGr());
+                        formData.append('fsGb', d.fsGb || 'F');
+                        formData.append('fsCd', d.fsCd || '');
+                        formData.append('ymd', d.ymd || '');
+                        formData.append('textGb', d.textGb || '');
+                        formData.append('file', file);
+
+                        fetch(`${apiBase}/upload`, {
+                            method: 'POST',
+                            body: formData
+                        })
+                            .then(r => r.json())
+                            .then(res => {
+                                if (!res || !res.success) {
+                                    if (typeof window.showToast === 'function') window.showToast((res && res.error) || '파일 첨부에 실패했습니다.', 'error');
+                                    return;
+                                }
+                                row.update({ loadExp: res.loadExp, pFile: 1 });
+                                if (typeof window.showToast === 'function') window.showToast(res.message || '파일이 첨부되었습니다.', 'success');
+                            })
+                            .catch(function () {
+                                if (typeof window.showToast === 'function') window.showToast('파일 첨부 중 오류가 발생했습니다.', 'error');
+                            });
+                    });
+                }
+            }
+
+            function startInit() {
+                if (isInitialized) return;
+                isInitialized = true;
+
+                if (typeof window.initFilterCalendar === 'function') {
+                    window.initFilterCalendar(pane, workDate);
+                }
+                const fEl = pane.querySelector('#filterFYmd');
+                const tEl = pane.querySelector('#filterTYmd');
+                if (fEl && initialFYmd) fEl.value = initialFYmd.replace(/-/g, '.');
+                if (tEl && initialTYmd) tEl.value = initialTYmd.replace(/-/g, '.');
+
+                initGrid();
+                loadTextGbDddw();
+                bindEvents();
+
+                pane.onRetrieve = pane.onSearch = loadData;
+                pane.onInput = addNewRow;
+                pane.onCopy = copySelectedRow;
+                pane.onDelete = deleteSelectedRow;
+                pane.onSave = saveData;
+
+                pane.onExcel = function () {
+                    if (grid) {
+                        grid.download("xlsx", "명세서주석관리.xlsx", { sheetName: "명세서주석" });
+                    }
+                };
+
+                pane.onClear = pane.onRefresh = function () {
+                    if (grid) grid.clearData();
+                    syncEditorWithRow(null);
+                    if (fEl && initialFYmd) fEl.value = initialFYmd.replace(/-/g, '.');
+                    if (tEl && initialTYmd) tEl.value = initialTYmd.replace(/-/g, '.');
+                    if (window.ButtonRole && typeof window.ButtonRole.setSearchState === 'function') {
+                        window.ButtonRole.setSearchState(pane, false);
+                    }
+                    if (typeof window.showToast === 'function') window.showToast('화면이 초기화되었습니다.', 'info');
+                };
+
+                // PB eb_direct_retrieve = true
+                setTimeout(function () {
+                    loadData();
+                }, 150);
+            }
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', startInit);
+            } else {
+                startInit();
+            }
+        })();
+    </script>
+</div>
+</html>

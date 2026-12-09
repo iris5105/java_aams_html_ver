@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.kfp.aams.domain.reportmanagement.mapper.Ja060dMapper">
+
+    <resultMap id="Ja060dResultMap" type="com.kfp.aams.domain.reportmanagement.dto.Ja060dDto">
+        <result property="corpGr" column="CORP_GR"/>
+        <result property="fsGb" column="FS_GB"/>
+        <result property="fsCd" column="FS_CD"/>
+        <result property="ymd" column="YMD"/>
+        <result property="textGb" column="TEXT_GB"/>
+        <result property="text" column="TEXT" jdbcType="CLOB"/>
+        <result property="textGr" column="TEXT_GR"/>
+        <result property="positionTel" column="POSITION_TEL"/>
+        <result property="startYmd" column="START_YMD"/>
+        <result property="endYmd" column="END_YMD"/>
+        <result property="managementAmt" column="MANAGEMENT_AMT"/>
+        <result property="managementCount" column="MANAGEMENT_COUNT"/>
+        <result property="pVisible" column="P_VISIBLE"/>
+    </resultMap>
+
+    <select id="selectList" resultMap="Ja060dResultMap">
+        SELECT t1.CORP_GR                                    AS CORP_GR
+             , t1.FS_GB                                      AS FS_GB
+             , t1.FS_CD                                      AS FS_CD
+             , TO_CHAR(t1.YMD, 'YYYY.MM.DD')                 AS YMD
+             , t1.TEXT_GB                                    AS TEXT_GB
+             , t1.TEXT                                       AS TEXT
+             , TO_CHAR(t1.TEXT_GR, 'YYYY.MM.DD')             AS TEXT_GR
+             , t1.POSITION_TEL                               AS POSITION_TEL
+             , TO_CHAR(t1.START_YMD, 'YYYY.MM.DD')           AS START_YMD
+             , TO_CHAR(t1.END_YMD, 'YYYY.MM.DD')             AS END_YMD
+             , t1.MANAGEMENT_AMT                             AS MANAGEMENT_AMT
+             , t1.MANAGEMENT_COUNT                           AS MANAGEMENT_COUNT
+             , CASE WHEN TO_CHAR(t1.YMD, 'YYYYMM') = TO_CHAR(TO_DATE(REPLACE(REPLACE(#{tymd}, '-', ''), '.', ''), 'YYYYMMDD'), 'YYYYMM')
+                    THEN 1 ELSE 0
+               END                                           AS P_VISIBLE
+          FROM SPT1TX t1
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.YMD >= TO_DATE(REPLACE(REPLACE(#{fymd}, '-', ''), '.', ''), 'YYYYMMDD')
+           AND t1.TEXT_GB LIKE '9%'
+         ORDER BY t1.YMD DESC
+                , t1.TEXT_GB ASC
+                , t1.FS_GB ASC
+                , t1.FS_CD ASC
+    </select>
+
+    <insert id="insertRow" parameterType="com.kfp.aams.domain.reportmanagement.dto.Ja060dDto">
+        INSERT INTO SPT1TX (
+            CORP_GR, FS_GB, FS_CD, YMD, TEXT_GB, TEXT, TEXT_GR,
+            POSITION_TEL, START_YMD, END_YMD, MANAGEMENT_AMT, MANAGEMENT_COUNT
+        ) VALUES (
+            #{corpGr},
+            #{fsGb},
+            #{fsCd},
+            TO_DATE(REPLACE(REPLACE(#{ymd}, '-', ''), '.', ''), 'YYYYMMDD'),
+            #{textGb},
+            #{text, jdbcType=CLOB},
+            CASE WHEN #{textGr} IS NOT NULL AND TRIM(#{textGr}) != ''
+                 THEN TO_DATE(REPLACE(REPLACE(#{textGr}, '-', ''), '.', ''), 'YYYYMMDD')
+                 ELSE SYSDATE
+            END,
+            #{positionTel},
+            CASE WHEN #{startYmd} IS NOT NULL AND TRIM(#{startYmd}) != ''
+                 THEN TO_DATE(REPLACE(REPLACE(#{startYmd}, '-', ''), '.', ''), 'YYYYMMDD')
+                 ELSE NULL
+            END,
+            CASE WHEN #{endYmd} IS NOT NULL AND TRIM(#{endYmd}) != ''
+                 THEN TO_DATE(REPLACE(REPLACE(#{endYmd}, '-', ''), '.', ''), 'YYYYMMDD')
+                 ELSE NULL
+            END,
+            #{managementAmt},
+            #{managementCount}
+        )
+    </insert>
+
+    <update id="updateRow" parameterType="com.kfp.aams.domain.reportmanagement.dto.Ja060dDto">
+        UPDATE SPT1TX
+           SET FS_GB            = #{fsGb}
+             , FS_CD            = #{fsCd}
+             , YMD              = TO_DATE(REPLACE(REPLACE(#{ymd}, '-', ''), '.', ''), 'YYYYMMDD')
+             , TEXT_GB          = #{textGb}
+             , TEXT             = #{text, jdbcType=CLOB}
+             , TEXT_GR          = CASE WHEN #{textGr} IS NOT NULL AND TRIM(#{textGr}) != ''
+                                       THEN TO_DATE(REPLACE(REPLACE(#{textGr}, '-', ''), '.', ''), 'YYYYMMDD')
+                                       ELSE SYSDATE
+                                  END
+             , POSITION_TEL     = #{positionTel}
+             , START_YMD        = CASE WHEN #{startYmd} IS NOT NULL AND TRIM(#{startYmd}) != ''
+                                       THEN TO_DATE(REPLACE(REPLACE(#{startYmd}, '-', ''), '.', ''), 'YYYYMMDD')
+                                       ELSE NULL
+                                  END
+             , END_YMD          = CASE WHEN #{endYmd} IS NOT NULL AND TRIM(#{endYmd}) != ''
+                                       THEN TO_DATE(REPLACE(REPLACE(#{endYmd}, '-', ''), '.', ''), 'YYYYMMDD')
+                                       ELSE NULL
+                                  END
+             , MANAGEMENT_AMT   = #{managementAmt}
+             , MANAGEMENT_COUNT = #{managementCount}
+         WHERE CORP_GR = #{corpGr}
+           AND FS_GB   = #{origFsGb}
+           AND FS_CD   = #{origFsCd}
+           AND YMD     = TO_DATE(REPLACE(REPLACE(#{origYmd}, '-', ''), '.', ''), 'YYYYMMDD')
+           AND TEXT_GB = #{origTextGb}
+    </update>
+
+    <delete id="deleteRow">
+        DELETE FROM SPT1TX
+         WHERE CORP_GR = #{corpGr}
+           AND FS_GB   = #{fsGb}
+           AND FS_CD   = #{fsCd}
+           AND YMD     = TO_DATE(REPLACE(REPLACE(#{ymd}, '-', ''), '.', ''), 'YYYYMMDD')
+           AND TEXT_GB = #{textGb}
+    </delete>
+
+</mapper>

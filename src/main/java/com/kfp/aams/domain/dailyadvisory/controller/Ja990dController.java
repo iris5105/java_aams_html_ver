@@ -24,7 +24,7 @@ public class Ja990dController {
     private final Ja990dService ja990dService;
     private final MenuService menuService;
 
-    @GetMapping({"/views/w_ja990d", "/views/dailyadvisory/w_ja990d"})
+    @GetMapping({"/views/w_ja990d", "/views/dailyadvisory/w_ja990d", "/views/codemanagement/w_ja990d"})
     public String viewJa990d(@AuthenticationPrincipal Object principalObj,
                              @RequestParam(name = "corpGr", required = false) String paramCorpGr,
                              @CookieValue(name = "savedCorpGr", required = false) String cookieCorpGr1,
@@ -45,7 +45,7 @@ public class Ja990dController {
         model.addAttribute("fullpgm2", fullpgm2);
         model.addAttribute("corpGr", corpGr);
 
-        return "views/dailyadvisory/w_ja990d";
+        return "views/codemanagement/w_ja990d";
     }
 
     @GetMapping("/api/daily/ja990d/stocks")

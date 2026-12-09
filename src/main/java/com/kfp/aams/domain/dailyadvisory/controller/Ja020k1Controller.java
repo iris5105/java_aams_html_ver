@@ -34,7 +34,7 @@ public class Ja020k1Controller {
     private final Ja020k1Service ja020k1Service;
     private final MenuService menuService;
 
-    @GetMapping({"/views/w_ja020k1", "/views/dailyadvisory/w_ja020k1"})
+    @GetMapping({"/views/w_ja020k1", "/views/dailyadvisory/w_ja020k1", "/views/subscriptionrights/w_ja020k1"})
     public String ja020k1View(@AuthenticationPrincipal Object principalObj,
                              @RequestParam(name = "corpGr", required = false) String paramCorpGr,
                              @RequestParam(name = "ymd", required = false) String paramYmd,
@@ -62,7 +62,7 @@ public class Ja020k1Controller {
         model.addAttribute("initialYmd", workDate);
         model.addAttribute("ymd", workDate);
 
-        return "views/dailyadvisory/w_ja020k1";
+        return "views/subscriptionrights/w_ja020k1";
     }
 
     /**
