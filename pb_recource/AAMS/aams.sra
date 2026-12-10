@@ -52,6 +52,7 @@ DEC		Null_dc
 INT		Null_i
 WINDOW	null_w
 end variables
+
 global type aams from application
 string appname = "aams"
 end type
@@ -134,7 +135,7 @@ gnv_appmgr = create pf_n_appmanager
 gnv_appmgr.event oue_applicationopen (commandline)
 end event
 
-event idle;gnv_appmgr.event oue_applicationidle()
+event idle;//gnv_appmgr.event oue_applicationidle()
 end event
 
 event systemerror;gnv_appmgr.Event oue_systemerror()

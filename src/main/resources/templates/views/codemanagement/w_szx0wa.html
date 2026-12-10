@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<div class="view-container layout-split szx0wa-container layout-mobile-stack-container" th:fragment="szx0waView">
+
+    <!-- Row 1: Top Action Toolbar -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- Main Single Grid Section (wt_list / d_szx0wa.srd) -->
+    <div class="layout-split-v split-body">
+        <div class="pane-top master-section" style="flex: 1 1 0%; max-height: none;">
+            <div class="pane-header">
+                <span><i class="fa-solid fa-globe"></i> 국가코드 목록</span>
+            </div>
+            <div class="pane-body">
+                <div id="szx0wa-master-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+            </div>
+        </div>
+    </div>
+
+    <script th:inline="javascript">
+        (function () {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+            if (!pane) return;
+
+            const q = sel => pane.querySelector(sel);
+            const corpGr = /*[[${corpGr}]]*/ '';
+
+            let masterGrid = null;
+            let deletedList = [];
+            const dddwOptionsMap = { currency_gb: [] };
+
+            function notify(msg, type) {
+                if (typeof window.showToast === 'function') {
+                    window.showToast(msg, type || 'info');
+                } else {
+                    alert(msg);
+                }
+            }
+
+            function fetchJson(url) {
+                return fetch(url, { credentials: 'same-origin' }).then(res => {
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    return res.json();
+                });
+            }
+
+            function getDddwLabel(key, val) {
+                if (typeof window.f_dddwctl === 'function' && typeof window.f_dddwctl.getLabel === 'function') {
+                    return window.f_dddwctl.getLabel(dddwOptionsMap, key, val) || (val != null ? String(val) : '');
+                }
+                return val != null ? String(val) : '';
+            }
+
+            function toEditorValues(key) {
+                const list = dddwOptionsMap[key] || [];
+                return list.map(it => {
+                    const code = (it.code != null ? it.code : (it.SEBU_CD != null ? it.SEBU_CD : (it.cd != null ? it.cd : ''))).toString().trim();
+                    const name = (it.name != null ? it.name : (it.SEBU_CD_NM != null ? it.SEBU_CD_NM : (it.dscr != null ? it.dscr : code))).toString().trim();
+                    return { value: code, label: name, code: code, name: name };
+                });
+            }
+
+            function buildDddwEditorParams(key, codeTitle, nameTitle) {
+                const formatter = (typeof window.f_dddwctl === 'function' && typeof window.f_dddwctl.get2ColItemFormatter === 'function')
+                    ? window.f_dddwctl.get2ColItemFormatter(codeTitle, nameTitle)
+                    : undefined;
+                return {
+                    valuesLookup: () => toEditorValues(key),
+                    autocomplete: false,
+                    listOnEmpty: true,
+                    itemFormatter: formatter
+                };
+            }
+
+            function markEdited(cell) {
+                const d = cell.getRow().getData();
+                if (!d.isNew) {
+                    d.isUpdated = true;
+                    d.rowStatus = 'U';
+                }
+            }
+
+            async function loadDddwData() {
+                if (typeof window.f_dddwctl !== 'function') return;
+                try {
+                    const list = await window.f_dddwctl('currency_gb', corpGr || '', '', 1, '');
+                    dddwOptionsMap.currency_gb = Array.isArray(list) ? list : [];
+                } catch (e) {
+                    console.warn('W_SZX0WA DDDW 로드 실패:', e);
+                }
+            }
+
+            function buildGrid() {
+                masterGrid = new Tabulator(q('#szx0wa-master-grid'), {
+                    layout: 'fitDataFill',
+                    height: '100%',
+                    selectable: true,
+                    placeholder: '조회된 국가코드가 없습니다.',
+                    columns: [
+                        { title: 'No.', headerSort: false, formatter: 'rownum', hozAlign: 'center', width: 45, resizable: false, frozen: true },
+                        {
+                            title: '국가코드',
+                            field: 'nationCd',
+                            width: 85,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            frozen: true,
+                            editor: 'input',
+                            editorParams: { elementAttributes: { maxlength: '2', style: 'text-transform:uppercase;' } },
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: cell => {
+                                const val = (cell.getValue() || '').toString().trim().toUpperCase();
+                                cell.setValue(val, true);
+                                markEdited(cell);
+                            }
+                        },
+                        { title: '국가한글명', field: 'nationHnm', minWidth: 160, hozAlign: 'left', headerHozAlign: 'center', editor: 'input', cellClick: window.aamsCellEdit, editable: true, cellEdited: markEdited },
+                        { title: '국가영문명', field: 'nationEnm', minWidth: 170, hozAlign: 'left', headerHozAlign: 'center', editor: 'input', cellClick: window.aamsCellEdit, editable: true, cellEdited: markEdited },
+                        {
+                            title: '통화',
+                            field: 'currency',
+                            width: 75,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            editor: 'input',
+                            editorParams: { elementAttributes: { maxlength: '3', style: 'text-transform:uppercase;' } },
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: cell => {
+                                const val = (cell.getValue() || '').toString().trim().toUpperCase();
+                                cell.setValue(val, true);
+                                markEdited(cell);
+                            }
+                        },
+                        { title: '통화단위', field: 'unitAek', width: 85, hozAlign: 'center', headerHozAlign: 'center', editor: 'number', cellClick: window.aamsCellEdit, editable: true, cellEdited: markEdited },
+                        { title: '통화명', field: 'currencyNm', minWidth: 110, hozAlign: 'center', headerHozAlign: 'center', editor: 'input', cellClick: window.aamsCellEdit, editable: true, cellEdited: markEdited },
+                        { title: '통화영문명', field: 'currencyEnm', minWidth: 160, hozAlign: 'center', headerHozAlign: 'center', editor: 'input', cellClick: window.aamsCellEdit, editable: true, cellEdited: markEdited },
+                        {
+                            title: '통화국가여부',
+                            field: 'currencyGb',
+                            width: 115,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            formatter: cell => getDddwLabel('currency_gb', cell.getValue()),
+                            editor: 'list',
+                            editorParams: buildDddwEditorParams('currency_gb', '코드', '구분'),
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: markEdited
+                        },
+                        {
+                            title: '상장여부',
+                            field: 'sjx0jb',
+                            width: 75,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            formatter: cell => '<input type="checkbox" ' + (cell.getValue() === '1' ? 'checked' : '') + ' style="pointer-events:none;">',
+                            cellClick: (e, cell) => {
+                                const row = cell.getRow();
+                                const d = row.getData();
+                                const next = (d.sjx0jb === '1') ? '0' : '1';
+                                row.update({ sjx0jb: next, isUpdated: !d.isNew, rowStatus: d.isNew ? 'C' : 'U' });
+                            }
+                        },
+                        { title: '경제그룹분류명', field: 'groupNm', minWidth: 200, hozAlign: 'left', headerHozAlign: 'center', editor: 'input', cellClick: window.aamsCellEdit, editable: true, cellEdited: markEdited },
+                        { title: 'API ID', field: 'apiId', width: 80, hozAlign: 'center', headerHozAlign: 'center', editor: 'input', editorParams: { elementAttributes: { maxlength: '3' } }, cellClick: window.aamsCellEdit, editable: true, cellEdited: markEdited }
+                    ]
+                });
+            }
+
+            async function loadList() {
+                try {
+                    deletedList = [];
+                    const list = await fetchJson('/api/codemanagement/szx0wa/list');
+                    await masterGrid.replaceData(Array.isArray(list) ? list : []);
+                    if (typeof window.setPaneToolbarState === 'function') {
+                        window.setPaneToolbarState(pane, 'retrieved');
+                    }
+                } catch (e) {
+                    console.error('W_SZX0WA 조회 오류:', e);
+                    notify('조회 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            function addRow() {
+                masterGrid.addRow({
+                    nationCd: '',
+                    nationHnm: '',
+                    nationEnm: '',
+                    currency: '',
+                    unitAek: 1,
+                    currencyNm: '',
+                    currencyEnm: '',
+                    currencyGb: '',
+                    sjx0jb: '0',
+                    groupNm: '',
+                    apiId: '',
+                    isNew: true,
+                    rowStatus: 'C'
+                }, false);
+            }
+
+            function copyRow() {
+                const sel = masterGrid.getSelectedRows();
+                if (!sel || sel.length === 0) {
+                    notify('복사할 행을 선택해 주세요.', 'warning');
+                    return;
+                }
+                const src = Object.assign({}, sel[0].getData());
+                delete src.origNationCd;
+                src.isNew = true;
+                src.isUpdated = false;
+                src.isDeleted = false;
+                src.rowStatus = 'C';
+                masterGrid.addRow(src, false);
+            }
+
+            function deleteRow() {
+                const sel = masterGrid.getSelectedRows();
+                if (!sel || sel.length === 0) {
+                    notify('삭제할 행을 선택해 주세요.', 'warning');
+                    return;
+                }
+                sel.forEach(row => {
+                    const d = row.getData();
+                    if (!d.isNew) {
+                        d.isDeleted = true;
+                        d.rowStatus = 'D';
+                        deletedList.push(d);
+                    }
+                    row.delete();
+                });
+            }
+
+            async function saveAll() {
+                const rows = masterGrid.getData();
+                const changed = rows.filter(r => r && (r.isNew || r.isUpdated || r.rowStatus === 'C' || r.rowStatus === 'U'));
+                const payload = deletedList.concat(changed);
+                if (payload.length === 0) {
+                    notify('저장할 변경 내역이 없습니다.', 'info');
+                    return;
+                }
+                try {
+                    const csrfToken = document.querySelector('meta[name="_csrf"]')?.getAttribute('content');
+                    const csrfHeader = document.querySelector('meta[name="_csrf_header"]')?.getAttribute('content');
+                    const headers = { 'Content-Type': 'application/json' };
+                    if (csrfToken && csrfHeader) headers[csrfHeader] = csrfToken;
+
+                    const res = await fetch('/api/codemanagement/szx0wa/save', {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers,
+                        body: JSON.stringify(payload)
+                    });
+                    const data = await res.json();
+                    if (!res.ok || !data.success) {
+                        notify((data && data.message) || '저장에 실패했습니다.', 'error');
+                        return;
+                    }
+                    notify(data.message || '저장이 완료되었습니다.', 'success');
+                    await loadList();
+                } catch (e) {
+                    console.error('W_SZX0WA 저장 오류:', e);
+                    notify('저장 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            function bindToolbar() {
+                pane.onSearch = () => loadList();
+                pane.onInput = () => addRow();
+                pane.onCopy = () => copyRow();
+                pane.onDelete = () => deleteRow();
+                pane.onSave = () => saveAll();
+                pane.onExcel = () => {
+                    if (masterGrid) masterGrid.download('xlsx', 'W_SZX0WA_국가코드.xlsx', { sheetName: '국가코드' });
+                };
+                pane.onRefresh = () => loadList();
+            }
+
+            async function init() {
+                await loadDddwData();
+                buildGrid();
+                bindToolbar();
+                await loadList();
+            }
+
+            init();
+        })();
+    </script>
+</div>
+</html>

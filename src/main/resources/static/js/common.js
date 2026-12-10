@@ -3056,6 +3056,128 @@ function aamsCellEdit(e, cell) {
         });
     }
 
+    // 별도 검색/달력 버튼(p_xx, p_dd) 컬럼을 직전 컬럼 내부로 통합하여 일체형(.aams-code-cell)으로 렌더링
+    function getAddonColumnType(col) {
+        if (!col || col.editor || (Array.isArray(col.columns) && col.columns.length > 0)) return null;
+        const cleanTitle = col.title ? String(col.title).replace(/<[^>]*>/g, '').trim() : '';
+        if (cleanTitle !== '') return null;
+        if (typeof col.width === 'number' && col.width > 45) return null;
+        if (typeof col.formatter !== 'function') return null;
+        const fnSrc = col.formatter.toString();
+        if (fnSrc.includes('btn-cal') || fnSrc.includes('fa-calendar')) return 'cal';
+        if (fnSrc.includes('btn-search') || fnSrc.includes('fa-magnifying-glass')) return 'search';
+        return null;
+    }
+
+    function processColumnsMergeSearchAddon(columns) {
+        if (!Array.isArray(columns)) return;
+        for (let i = 0; i < columns.length; i++) {
+            const col = columns[i];
+            if (!col) continue;
+            if (Array.isArray(col.columns)) {
+                processColumnsMergeSearchAddon(col.columns);
+            }
+            const addonType = (i + 1 < columns.length) ? getAddonColumnType(columns[i + 1]) : null;
+            if (addonType) {
+                const prev = col;
+                if (prev.formatter === 'rownum' || (!prev.field && !prev.title)) continue;
+                const addonCol = columns[i + 1];
+                const origFormatter = prev.formatter;
+                const origCellEdited = prev.cellEdited;
+                const addonFormatter = addonCol.formatter;
+                const addonClick = addonCol.cellClick;
+
+                if (typeof prev.width === 'number') {
+                    prev.width = prev.width + 18;
+                }
+                if (typeof prev.minWidth === 'number') {
+                    prev.minWidth = prev.minWidth + 18;
+                }
+
+                if (addonType === 'search' && typeof addonClick === 'function') {
+                    prev.cellEdited = function(cell) {
+                        if (typeof origCellEdited === 'function') {
+                            origCellEdited.call(this, cell);
+                        }
+                        if (window.DynamicCodeSearch && typeof window.DynamicCodeSearch.resolveCodeForCell === 'function') {
+                            window.DynamicCodeSearch.resolveCodeForCell(cell, function(ev, c) {
+                                addonClick.call(addonCol, ev, c);
+                            });
+                        }
+                    };
+                }
+
+                prev.formatter = function(cell, formatterParams, onRendered) {
+                    let origVal;
+                    if (typeof origFormatter === 'function') {
+                        origVal = origFormatter.call(this, cell, formatterParams, onRendered);
+                    } else {
+                        const raw = cell.getValue();
+                        origVal = raw !== undefined && raw !== null ? String(raw) : '';
+                    }
+
+                    let addonRes = '';
+                    try {
+                        addonRes = addonFormatter.call(this, cell, {}, function() {});
+                    } catch (err) {
+                        addonRes = '';
+                    }
+
+                    const hasAddon = !!(addonRes && (typeof addonRes !== 'string' || addonRes.trim() !== ''));
+                    if (!hasAddon) {
+                        return origVal;
+                    }
+
+                    let isDisabled = false;
+                    let btnTitle = addonType === 'cal' ? '날짜 선택' : '코드 검색';
+                    if (typeof addonRes === 'string') {
+                        isDisabled = /\bdisabled\b/i.test(addonRes);
+                        const titleMatch = addonRes.match(/title=["']([^"']*)["']/i);
+                        if (titleMatch && titleMatch[1]) btnTitle = titleMatch[1];
+                    } else if (addonRes && addonRes.nodeType === 1) {
+                        isDisabled = addonRes.disabled || addonRes.classList.contains('disabled');
+                        if (addonRes.title) btnTitle = addonRes.title;
+                    }
+
+                    const wrap = document.createElement('div');
+                    wrap.className = 'aams-code-cell';
+
+                    const span = document.createElement('span');
+                    span.className = 'aams-code-text';
+                    if (origVal && origVal.nodeType === 1) {
+                        span.appendChild(origVal);
+                    } else if (typeof origFormatter === 'function') {
+                        span.innerHTML = origVal !== undefined && origVal !== null ? String(origVal) : '';
+                    } else {
+                        span.textContent = origVal !== undefined && origVal !== null ? String(origVal) : '';
+                    }
+
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'aams-code-btn ' + (addonType === 'cal' ? 'btn-cal' : 'btn-search') + (isDisabled ? ' disabled' : '');
+                    btn.title = btnTitle;
+                    if (isDisabled) btn.disabled = true;
+                    btn.innerHTML = addonType === 'cal'
+                        ? '<i class="fa-regular fa-calendar-days"></i>'
+                        : '<i class="fa-solid fa-magnifying-glass"></i>';
+                    btn.addEventListener('click', function(e) {
+                        e.stopPropagation();
+                        if (isDisabled) return;
+                        if (typeof addonClick === 'function') {
+                            addonClick.call(addonCol, e, cell);
+                        }
+                    });
+
+                    wrap.appendChild(span);
+                    wrap.appendChild(btn);
+                    return wrap;
+                };
+
+                columns.splice(i + 1, 1);
+            }
+        }
+    }
+
     // Tabulator editor: "list" (하드코딩 및 동적 DDDW) 타입 불일치 방지 및 기존 값 보존 정규화
     function processColumnsListEditor(columns) {
         if (!Array.isArray(columns)) return;
@@ -3652,6 +3774,7 @@ function aamsCellEdit(e, cell) {
             // Convert headerCssClass to cssClass and delete headerCssClass before passing to Tabulator
             if (options && options.columns) {
                 processColumnsHeaderCss(options.columns);
+                processColumnsMergeSearchAddon(options.columns);
                 processColumnsListEditor(options.columns);
                 processColumnsSuppressRepeating(options.columns, options, container);
                 processColumnsFixedWidth(options.columns, options);
@@ -3703,6 +3826,7 @@ function aamsCellEdit(e, cell) {
             table.setColumns = function(cols) {
                 if (cols) {
                     processColumnsHeaderCss(cols);
+                    processColumnsMergeSearchAddon(cols);
                     processColumnsListEditor(cols);
                     processColumnsSuppressRepeating(cols, options, container);
                     processColumnsFixedWidth(cols, options);

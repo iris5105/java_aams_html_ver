@@ -34,4 +34,10 @@ public class Szx0gr {
 
     @Column(name = "SEBU_CD_EFNM", length = 100)
     private String sebuCdEfnm;
+
+    @Column(name = "SEBU_CD_ENM", length = 100)
+    private String sebuCdEnm;
+
+    @Column(name = "SEBU_NUM")
+    private java.math.BigDecimal sebuNum;
 }

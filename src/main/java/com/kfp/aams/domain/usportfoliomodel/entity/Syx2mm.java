@@ -36,4 +36,22 @@ public class Syx2mm {
 
     @Column(name = "TAX_PER", precision = 15, scale = 6)
     private BigDecimal taxPer;
+
+    @Column(name = "TRUSTEE_NM", length = 80)
+    private String trusteeNm;
+
+    @Column(name = "KEEP_COST")
+    private BigDecimal keepCost;
+
+    @Column(name = "USED", length = 1)
+    private String used;
+
+    @Column(name = "FUND_CURRENCY", length = 1)
+    private String fundCurrency;
+
+    @Column(name = "KEEP_COST_MON")
+    private BigDecimal keepCostMon;
+
+    @Column(name = "KEEP_CURRENCY", length = 3)
+    private String keepCurrency;
 }

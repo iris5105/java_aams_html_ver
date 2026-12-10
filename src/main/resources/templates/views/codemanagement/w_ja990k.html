@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<div class="view-container layout-split ja990k-container layout-mobile-stack-container" th:fragment="ja990kView">
+
+    <!-- Row 1: Top Action Toolbar -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- Main Single Master Grid Section (wt_list / d_ja990k1.srd) -->
+    <div class="layout-split-v split-body">
+        <div class="pane-top master-section" style="flex: 1 1 0%; max-height: none;">
+            <div class="pane-header">
+                <span><i class="fa-solid fa-chart-line"></i> ■ 선물/옵션 종목 목록</span>
+            </div>
+            <div class="pane-body">
+                <div id="master-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+            </div>
+        </div>
+    </div>
+
+    <script th:inline="javascript">
+        (function() {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+            if (!pane) return;
+
+            const q = (sel) => pane.querySelector(sel);
+
+            let gridMaster = null;
+            let deletedList = [];
+            let isInitialized = false;
+
+            const dddwOptionsMap = {
+                sj_gb: [],
+                gyul_gigan: []
+            };
+
+            function formatMoneyVal(val, decimals) {
+                if (val == null || val === "" || isNaN(val)) return "";
+                const opts = decimals != null
+                    ? { minimumFractionDigits: decimals, maximumFractionDigits: decimals }
+                    : { maximumFractionDigits: 0 };
+                return Number(val).toLocaleString("ko-KR", opts);
+            }
+
+            function formatDateDisplay(val) {
+                if (!val) return "";
+                const str = String(val).trim();
+                if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+                    return str.substring(0, 10).replace(/-/g, ".");
+                }
+                if (/^\d{8}$/.test(str)) {
+                    return str.substring(0, 4) + "." + str.substring(4, 6) + "." + str.substring(6, 8);
+                }
+                return str;
+            }
+
+            function extractDddwCode(it) {
+                if (!it) return "";
+                const v = it.code != null ? it.code : (it.SEBU_CD != null ? it.SEBU_CD : it.cd);
+                return v != null ? String(v).trim() : "";
+            }
+
+            function extractDddwName(it, fallbackCode) {
+                if (!it) return fallbackCode || "";
+                const v = it.name != null ? it.name : (it.SEBU_CD_NM != null ? it.SEBU_CD_NM : it.dscr);
+                return v != null ? String(v).trim() : (fallbackCode || "");
+            }
+
+            function getDddwLabel(key, code) {
+                if (code == null || code === "") return "";
+                const list = dddwOptionsMap[key] || [];
+                const strCode = String(code).trim();
+                const found = list.find(it => extractDddwCode(it) === strCode);
+                return found ? extractDddwName(found, strCode) : strCode;
+            }
+
+            function toEditorValues(key) {
+                return (dddwOptionsMap[key] || []).map(it => {
+                    const code = extractDddwCode(it);
+                    const name = extractDddwName(it, code);
+                    return { value: code, label: name, code: code, name: name };
+                });
+            }
+
+            function get2ColFormatter(codeTitle, nameTitle) {
+                if (typeof window.f_dddwctl === "function" && typeof window.f_dddwctl.get2ColItemFormatter === "function") {
+                    return window.f_dddwctl.get2ColItemFormatter(codeTitle, nameTitle);
+                }
+                return undefined;
+            }
+
+            function ue_dddw_retrieve(corpGr) {
+                const targetCorpGr = corpGr || (typeof resolveCorpGr === "function" ? resolveCorpGr(pane) : "");
+                if (!targetCorpGr) return Promise.resolve();
+                if (typeof window.f_dddwctl !== "function" || typeof window.f_dddwctl.retrieveMultiple !== "function") {
+                    return Promise.resolve();
+                }
+
+                return window.f_dddwctl.retrieveMultiple({
+                    sj_gb: ["sj_gb", targetCorpGr, "", 1, ""],
+                    gyul_gigan: ["gyul_gigan", targetCorpGr, "", 1, ""]
+                }).then(results => {
+                    dddwOptionsMap.sj_gb = (results && results.sj_gb) || [];
+                    dddwOptionsMap.gyul_gigan = (results && results.gyul_gigan) || [];
+                    if (gridMaster) gridMaster.redraw(true);
+                }).catch(err => {
+                    console.error("[W_JA990K] ue_dddw_retrieve error:", err);
+                });
+            }
+
+            function resolveMetaAndApply(row, changedField) {
+                const corpGr = typeof resolveCorpGr === "function" ? resolveCorpGr(pane) : "";
+                if (!corpGr || !row) return;
+                const d = row.getData();
+                if (!d) return;
+
+                const params = new URLSearchParams({
+                    corpGr: corpGr,
+                    changedField: changedField
+                });
+                if (d.sjGb != null) params.set("sjGb", String(d.sjGb));
+                if (d.jasan != null) params.set("jasan", String(d.jasan));
+                if (d.lsyYmd) params.set("lsyYmd", String(d.lsyYmd).replace(/\./g, "-"));
+                if (d.hangsaGa != null && d.hangsaGa !== "") params.set("hangsaGa", String(d.hangsaGa));
+                if (d.unitAek != null && d.unitAek !== "") params.set("unitAek", String(d.unitAek));
+                if (d.koscomCd != null) params.set("koscomCd", String(d.koscomCd));
+
+                fetch(`/api/codemanagement/ja990k/resolve-meta?${params.toString()}`)
+                    .then(res => res.json())
+                    .then(meta => {
+                        if (!meta) return;
+                        if (meta.error) {
+                            if (typeof showToast === "function") showToast(meta.error, "warning");
+                            if (changedField === "lsyYmd") {
+                                row.update({ lsyYmd: null });
+                            }
+                            return;
+                        }
+                        if (meta.warning && typeof showToast === "function") {
+                            showToast(meta.warning, "info");
+                        }
+                        const patch = {};
+                        if ("unitAek" in meta) patch.unitAek = meta.unitAek;
+                        if ("hangsaGa" in meta) patch.hangsaGa = meta.hangsaGa;
+                        if ("koscomCd" in meta) patch.koscomCd = meta.koscomCd;
+                        if ("lsyYmd" in meta) patch.lsyYmd = meta.lsyYmd;
+                        if ("xxJasan" in meta && meta.xxJasan != null) patch.xxJasan = meta.xxJasan;
+                        if (meta.sjCd) patch.sjCd = meta.sjCd;
+                        if (meta.sjNm) patch.sjNm = meta.sjNm;
+                        if (meta.seq) patch.seq = meta.seq;
+                        if (!d.isNew) {
+                            patch.isUpdated = true;
+                            patch.rowStatus = "U";
+                        }
+                        row.update(patch);
+                    })
+                    .catch(err => console.error("[W_JA990K] resolve-meta error:", err));
+            }
+
+            function initMasterGrid() {
+                const container = q("#master-grid");
+                if (!container) return;
+
+                gridMaster = new Tabulator(container, {
+                    layout: "fitDataFill",
+                    height: "100%",
+                    selectableRows: 1,
+                    editTriggerEvent: "click",
+                    placeholder: "<span>조회된 선물/옵션 종목이 없습니다.</span>",
+                    columnDefaults: { vertAlign: "middle", headerSortTristate: true },
+                    rowFormatter: function(row) {
+                        const data = row.getData();
+                        if (data && data.isNew === true) {
+                            row.getElement().classList.add("aams-new-row");
+                        } else {
+                            row.getElement().classList.remove("aams-new-row");
+                        }
+                    },
+                    columns: [
+                        { title: "No.", headerSort: false, formatter: "rownum", hozAlign: "center", width: 50, resizable: false, frozen: true },
+                        {
+                            title: "선물종목",
+                            headerCssClass: "col-hdr-blue",
+                            field: "sjCd",
+                            hozAlign: "center",
+                            width: 130,
+                            frozen: true,
+                            editor: "input",
+                            cellClick: window.aamsCellEdit,
+                            editable: cell => {
+                                const d = cell.getRow().getData();
+                                return Boolean(d.isNew) || d.jasan === "75" || d.jasan === "76";
+                            }
+                        },
+                        {
+                            title: "선물종목명",
+                            field: "sjNm",
+                            hozAlign: "left",
+                            width: 240,
+                            editor: "input",
+                            cellClick: window.aamsCellEdit,
+                            editable: cell => Boolean(cell.getRow().getData().isNew)
+                        },
+                        {
+                            title: "종목구분",
+                            field: "sjGb",
+                            hozAlign: "center",
+                            width: 140,
+                            formatter: cell => getDddwLabel("sj_gb", cell.getValue()),
+                            editor: "list",
+                            editorParams: {
+                                valuesLookup: () => toEditorValues("sj_gb"),
+                                autocomplete: false,
+                                listOnEmpty: true,
+                                itemFormatter: get2ColFormatter("코드", "종목구분명")
+                            },
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "기초<br>자산",
+                            field: "jasan",
+                            hozAlign: "center",
+                            width: 75,
+                            editor: "input",
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "기초자산명",
+                            field: "xxJasan",
+                            hozAlign: "left",
+                            width: 165,
+                            formatter: function(cell) {
+                                const val = cell.getValue() || "";
+                                return `<div style="display:flex;align-items:center;justify-content:space-between;gap:4px;"><span>${val}</span><button type="button" class="btn-grid-addon btn-search btn-jasan-search" style="padding:1px 4px;font-size:10px;"><i class="fa-solid fa-magnifying-glass"></i></button></div>`;
+                            },
+                            cellClick: function(e, cell) {
+                                const btn = e.target.closest(".btn-jasan-search");
+                                if (!btn) return;
+                                e.stopPropagation();
+                                if (typeof openDynamicCodeSearch === "function") {
+                                    const corpGr = typeof resolveCorpGr === "function" ? resolveCorpGr(pane) : "";
+                                    openDynamicCodeSearch({
+                                        corpGr: corpGr,
+                                        columnNm: "jasan",
+                                        seq: 1,
+                                        extraWhere: "sebu_num<>2",
+                                        onSelect: function(selected) {
+                                            if (!selected) return;
+                                            const row = cell.getRow();
+                                            const d = row.getData();
+                                            const patch = {
+                                                jasan: selected.code || "",
+                                                xxJasan: selected.name || ""
+                                            };
+                                            if (!d.isNew) {
+                                                patch.isUpdated = true;
+                                                patch.rowStatus = "U";
+                                            }
+                                            row.update(patch);
+                                            resolveMetaAndApply(row, "jasan");
+                                        }
+                                    });
+                                }
+                            }
+                        },
+                        {
+                            title: "최종결제일",
+                            field: "lsyYmd",
+                            hozAlign: "center",
+                            width: 105,
+                            formatter: cell => formatDateDisplay(cell.getValue()),
+                            editor: window.aamsDateEditor,
+                            cellClick: window.aamsCellEdit,
+                            editable: cell => {
+                                const d = cell.getRow().getData();
+                                return Boolean(d.isNew) && d.sjGb !== "0";
+                            }
+                        },
+                        {
+                            title: "행사가격",
+                            field: "hangsaGa",
+                            hozAlign: "right",
+                            width: 110,
+                            formatter: cell => formatMoneyVal(cell.getValue(), 2),
+                            editor: "number",
+                            cellClick: window.aamsCellEdit,
+                            editable: cell => {
+                                const d = cell.getRow().getData();
+                                return Boolean(d.isNew) && d.sjGb !== "0" && d.sjGb !== "1";
+                            }
+                        },
+                        {
+                            title: "단위승수",
+                            field: "unitAek",
+                            hozAlign: "right",
+                            width: 95,
+                            formatter: cell => formatMoneyVal(cell.getValue()),
+                            editor: "number",
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "순번",
+                            field: "seq",
+                            hozAlign: "center",
+                            width: 65,
+                            editor: "input",
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "금리선물<br>시장코드",
+                            field: "ksdSjCd",
+                            hozAlign: "center",
+                            width: 140,
+                            editor: "input",
+                            cellClick: window.aamsCellEdit,
+                            editable: cell => {
+                                const j = String(cell.getRow().getData().jasan || "").toUpperCase();
+                                return j === "75" || j === "76" || j === "XX";
+                            }
+                        },
+                        { title: "개별주식<br>단축코드", field: "koscomCd", hozAlign: "center", width: 95 },
+                        {
+                            title: "결산기간",
+                            field: "gyulGigan",
+                            hozAlign: "center",
+                            width: 105,
+                            formatter: cell => getDddwLabel("gyul_gigan", cell.getValue()),
+                            editor: "list",
+                            editorParams: {
+                                valuesLookup: () => toEditorValues("gyul_gigan"),
+                                autocomplete: false,
+                                listOnEmpty: true,
+                                itemFormatter: get2ColFormatter("코드", "결산기간명")
+                            },
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        }
+                    ]
+                });
+
+                gridMaster.on("rowClick", function(e, row) {
+                    gridMaster.deselectRow();
+                    row.select();
+                });
+
+                gridMaster.on("cellEdited", function(cell) {
+                    const field = cell.getField();
+                    const row = cell.getRow();
+                    const d = row.getData();
+                    if (!d) return;
+
+                    if (!d.isNew) {
+                        row.update({ isUpdated: true, rowStatus: "U" });
+                    }
+                    if (field === "sjGb" || field === "jasan" || field === "lsyYmd" || field === "hangsaGa") {
+                        resolveMetaAndApply(row, field);
+                    }
+                });
+            }
+
+            function loadData() {
+                const corpGr = typeof resolveCorpGr === "function" ? resolveCorpGr(pane) : "";
+                if (!corpGr) {
+                    if (typeof showToast === "function") showToast("회사그룹 정보가 누락되었습니다.", "warning");
+                    return;
+                }
+
+                deletedList = [];
+                fetch(`/api/codemanagement/ja990k/list?corpGr=${encodeURIComponent(corpGr)}`)
+                    .then(res => {
+                        if (!res.ok) throw new Error("조회 실패");
+                        return res.json();
+                    })
+                    .then(data => {
+                        if (gridMaster) {
+                            gridMaster.setData(Array.isArray(data) ? data : []);
+                        }
+                        if (typeof window.ButtonRole !== "undefined" && typeof window.ButtonRole.setSearchState === "function") {
+                            window.ButtonRole.setSearchState(pane, true);
+                        }
+                    })
+                    .catch(err => {
+                        console.error("[W_JA990K] loadData error:", err);
+                        if (typeof showToast === "function") showToast("조회 중 오류가 발생했습니다.", "error");
+                    });
+            }
+
+            function handleInput() {
+                if (!gridMaster) return;
+                const corpGr = typeof resolveCorpGr === "function" ? resolveCorpGr(pane) : "";
+                gridMaster.addRow({
+                    corpGr: corpGr,
+                    sjGb: "1",
+                    jasan: "01",
+                    unitAek: 250000,
+                    seq: "000",
+                    isNew: true,
+                    rowStatus: "C"
+                }, true).then(row => {
+                    resolveMetaAndApply(row, "jasan");
+                });
+            }
+
+            function handleCopy() {
+                if (!gridMaster) return;
+                const selected = gridMaster.getSelectedRows();
+                if (!selected || selected.length === 0) {
+                    if (typeof showToast === "function") showToast("복사할 행을 선택하세요.", "warning");
+                    return;
+                }
+                const src = Object.assign({}, selected[0].getData(), {
+                    sjCd: "",
+                    sjNm: "",
+                    isNew: true,
+                    isUpdated: false,
+                    isDeleted: false,
+                    rowStatus: "C"
+                });
+                gridMaster.addRow(src, true);
+            }
+
+            function handleDelete() {
+                if (!gridMaster) return;
+                const selected = gridMaster.getSelectedRows();
+                if (!selected || selected.length === 0) {
+                    if (typeof showToast === "function") showToast("삭제할 행을 선택하세요.", "warning");
+                    return;
+                }
+                selected.forEach(row => {
+                    const d = row.getData();
+                    if (d && !d.isNew) {
+                        deletedList.push(Object.assign({}, d, { isDeleted: true, rowStatus: "D" }));
+                    }
+                    row.delete();
+                });
+            }
+
+            function handleSave() {
+                const corpGr = typeof resolveCorpGr === "function" ? resolveCorpGr(pane) : "";
+                if (!corpGr) {
+                    if (typeof showToast === "function") showToast("회사그룹 정보가 누락되었습니다.", "warning");
+                    return;
+                }
+
+                const rows = gridMaster ? gridMaster.getData() : [];
+                const changed = rows.filter(r => r && (r.isNew || r.isUpdated || r.rowStatus === "C" || r.rowStatus === "U"));
+                const all = [...deletedList, ...changed];
+
+                if (all.length === 0) {
+                    if (typeof showToast === "function") showToast("변경된 내역이 없습니다.", "info");
+                    return;
+                }
+
+                fetch(`/api/codemanagement/ja990k/save?corpGr=${encodeURIComponent(corpGr)}`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(all)
+                })
+                    .then(res => res.json())
+                    .then(resData => {
+                        if (resData && resData.success) {
+                            if (typeof showToast === "function") showToast(resData.message || "저장이 완료되었습니다.", "success");
+                            loadData();
+                        } else {
+                            if (typeof showToast === "function") showToast("저장 실패: " + (resData ? resData.message : "오류"), "warning");
+                        }
+                    })
+                    .catch(err => {
+                        console.error("[W_JA990K] save error:", err);
+                        if (typeof showToast === "function") showToast("저장 중 오류가 발생했습니다.", "error");
+                    });
+            }
+
+            function initEvents() {
+                pane.onSearch = loadData;
+                pane.onRetrieve = loadData;
+                pane.onInput = handleInput;
+                pane.onCopy = handleCopy;
+                pane.onDelete = handleDelete;
+                pane.onSave = handleSave;
+                pane.onExcel = function() {
+                    if (gridMaster) {
+                        gridMaster.download("xlsx", "선물옵션_종목등록.xlsx", { sheetName: "선물옵션종목" });
+                    }
+                };
+                pane.onCorpGrChange = function(newCorpGr) {
+                    ue_dddw_retrieve(newCorpGr).then(() => loadData());
+                };
+                pane.onRefresh = function() {
+                    if (gridMaster) gridMaster.clearData();
+                    deletedList = [];
+                    if (typeof window.ButtonRole !== "undefined" && typeof window.ButtonRole.setSearchState === "function") {
+                        window.ButtonRole.setSearchState(pane, false);
+                    }
+                };
+            }
+
+            function startInit() {
+                if (isInitialized) return;
+                isInitialized = true;
+
+                initMasterGrid();
+                initEvents();
+
+                ue_dddw_retrieve().then(() => {
+                    loadData();
+                });
+            }
+
+            document.addEventListener("DOMContentLoaded", startInit);
+            if (document.readyState === "complete" || document.readyState === "interactive") {
+                setTimeout(startInit, 50);
+            }
+        })();
+    </script>
+</div>
+</html>

@@ -442,6 +442,7 @@ boolean bringtotop = true
 integer weight = 400
 fontcharset fontcharset = hangeul!
 string text = "해외주식신규"
+string powertiptext = "해외주식 신규등록종목 과거자료(신규 200영업일, 기존 2일) 요청(API_13_02)"
 unsignedlong mouseoverfontcolor = 65535
 end type
 
@@ -493,6 +494,7 @@ boolean bringtotop = true
 integer weight = 400
 fontcharset fontcharset = hangeul!
 string text = "해외일괄재신청"
+string powertiptext = "옵션 CALL,PUT 종목 생성(API_17_20)과 해외주식 200영업일 종가요청(NEW_13_02)"
 unsignedlong mouseoverfontcolor = 65535
 end type
 

@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<div class="view-container layout-split ja990m-container layout-mobile-stack-container" th:fragment="ja990mView">
+
+    <!-- Row 1: Top Action Toolbar -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- Main Left-Right Split Layout (wt_vertdetail) -->
+    <div class="layout-split-h split-body" data-split-key="W_JA990M_MAIN" data-default-ratio="38:62">
+        <!-- Left: Master Grid (d_ja990m1) -->
+        <div class="pane-left master-section">
+            <div class="pane-header">
+                <span><i class="fa-solid fa-building-columns"></i> 선물/옵션 매매처</span>
+            </div>
+            <div class="pane-body">
+                <div id="ja990m-master-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+            </div>
+        </div>
+
+        <!-- Right: Detail Grid (d_ja990m2) -->
+        <div class="pane-right detail-section">
+            <div class="pane-header" style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                <span><i class="fa-solid fa-percent"></i> <span id="ja990m-detail-title">수수료율 구간</span></span>
+                <div th:replace="~{fragments/grid/detail_nav :: detailNav(targetGrid='#ja990m-detail-grid', fileName='선물옵션_수수료율', buttons='1111111111')}"></div>
+            </div>
+            <div class="pane-body">
+                <div id="ja990m-detail-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+            </div>
+        </div>
+    </div>
+
+    <script th:inline="javascript">
+        (function () {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+            if (!pane) return;
+
+            const q = sel => pane.querySelector(sel);
+            const corpGr = /*[[${corpGr}]]*/ '';
+
+            let masterGrid = null;
+            let detailGrid = null;
+            let selectedTrCoCd = '';
+            let deletedDetails = [];
+
+            function notify(msg, type) {
+                if (typeof window.showToast === 'function') {
+                    window.showToast(msg, type || 'info');
+                } else {
+                    alert(msg);
+                }
+            }
+
+            function fetchJson(url) {
+                return fetch(url, { credentials: 'same-origin' }).then(res => {
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    return res.json();
+                });
+            }
+
+            function fmtNum(val, decimals) {
+                if (val == null || val === '') return '';
+                const num = Number(val);
+                if (isNaN(num)) return String(val);
+                return num.toLocaleString(undefined, { minimumFractionDigits: decimals || 0, maximumFractionDigits: decimals || 0 });
+            }
+
+            function markEdited(cell) {
+                const d = cell.getRow().getData();
+                if (!d.isNew) {
+                    d.isUpdated = true;
+                    d.rowStatus = 'U';
+                }
+            }
+
+            function buildGrids() {
+                masterGrid = new Tabulator(q('#ja990m-master-grid'), {
+                    layout: 'fitDataFill',
+                    height: '100%',
+                    selectable: 1,
+                    placeholder: '조회된 매매처가 없습니다.',
+                    columns: [
+                        { title: 'No.', headerSort: false, formatter: 'rownum', hozAlign: 'center', width: 45, resizable: false, frozen: true },
+                        { title: '매매처', field: 'trCoCd', width: 95, hozAlign: 'center', headerHozAlign: 'center' },
+                        { title: '매매처명', field: 'trCoNm', minWidth: 200, hozAlign: 'left', headerHozAlign: 'center' }
+                    ]
+                });
+
+                masterGrid.on('rowClick', (e, row) => {
+                    masterGrid.deselectRow();
+                    row.select();
+                    const d = row.getData();
+                    if (d && d.trCoCd) {
+                        loadDetailList(d.trCoCd);
+                    }
+                });
+
+                detailGrid = new Tabulator(q('#ja990m-detail-grid'), {
+                    layout: 'fitDataFill',
+                    height: '100%',
+                    selectable: true,
+                    placeholder: '매매처를 선택하세요.',
+                    columns: [
+                        { title: 'No.', headerSort: false, formatter: 'rownum', hozAlign: 'center', width: 45, resizable: false, frozen: true },
+                        { title: 'From 구간액', field: 'fromGuganAek', width: 150, hozAlign: 'right', headerHozAlign: 'center', formatter: c => fmtNum(c.getValue(), 0), editor: 'number', cellClick: window.aamsCellEdit, editable: true, cellEdited: markEdited },
+                        { title: 'To 구간액', field: 'toGuganAek', width: 150, hozAlign: 'right', headerHozAlign: 'center', formatter: c => fmtNum(c.getValue(), 0), editor: 'number', cellClick: window.aamsCellEdit, editable: true, cellEdited: markEdited },
+                        { title: '수수료기본금액', field: 'susuBaseAek', width: 140, hozAlign: 'right', headerHozAlign: 'center', formatter: c => fmtNum(c.getValue(), 0), editor: 'number', cellClick: window.aamsCellEdit, editable: true, cellEdited: markEdited },
+                        {
+                            title: '수수료율(%)',
+                            field: 'csusuRt',
+                            width: 130,
+                            hozAlign: 'right',
+                            headerHozAlign: 'center',
+                            formatter: c => fmtNum(c.getValue(), 4),
+                            editor: 'number',
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: cell => {
+                                const val = cell.getValue();
+                                const num = (val != null && val !== '') ? Number(val) : null;
+                                const susuRt = (num != null && !isNaN(num)) ? (num / 100) : null;
+                                const d = cell.getRow().getData();
+                                cell.getRow().update({
+                                    susuRt: susuRt,
+                                    isUpdated: !d.isNew,
+                                    rowStatus: d.isNew ? 'C' : 'U'
+                                });
+                            }
+                        }
+                    ]
+                });
+            }
+
+            function updateDetailTitle(trCoCd) {
+                const el = q('#ja990m-detail-title');
+                if (el) {
+                    el.textContent = trCoCd ? ('수수료율 구간 (' + trCoCd + ')') : '수수료율 구간';
+                }
+            }
+
+            async function loadMasterList() {
+                try {
+                    deletedDetails = [];
+                    const list = await fetchJson('/api/codemanagement/ja990m/master?corpGr=' + encodeURIComponent(corpGr || ''));
+                    await masterGrid.replaceData(Array.isArray(list) ? list : []);
+                    const rows = masterGrid.getRows();
+                    if (rows.length > 0) {
+                        masterGrid.deselectRow();
+                        rows[0].select();
+                        await loadDetailList(rows[0].getData().trCoCd);
+                    } else {
+                        selectedTrCoCd = '';
+                        await detailGrid.replaceData([]);
+                        updateDetailTitle('');
+                    }
+                    if (typeof window.setPaneToolbarState === 'function') {
+                        window.setPaneToolbarState(pane, 'retrieved');
+                    }
+                } catch (e) {
+                    console.error('W_JA990M 마스터 조회 오류:', e);
+                    notify('조회 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            async function loadDetailList(trCoCd) {
+                selectedTrCoCd = trCoCd || '';
+                deletedDetails = [];
+                updateDetailTitle(selectedTrCoCd);
+                if (!selectedTrCoCd) {
+                    await detailGrid.replaceData([]);
+                    return;
+                }
+                try {
+                    const list = await fetchJson('/api/codemanagement/ja990m/detail?corpGr=' + encodeURIComponent(corpGr || '') + '&trCoCd=' + encodeURIComponent(selectedTrCoCd));
+                    await detailGrid.replaceData(Array.isArray(list) ? list : []);
+                } catch (e) {
+                    console.error('W_JA990M 디테일 조회 오류:', e);
+                    notify('수수료율 조회 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            function addDetailRow() {
+                if (!selectedTrCoCd) {
+                    notify('먼저 매매처를 선택해 주세요.', 'warning');
+                    return;
+                }
+                detailGrid.addRow({
+                    corpGr: corpGr || '',
+                    trCoCd: selectedTrCoCd,
+                    fromGuganAek: null,
+                    toGuganAek: null,
+                    susuBaseAek: 0,
+                    susuRt: 0,
+                    csusuRt: 0,
+                    isNew: true,
+                    rowStatus: 'C'
+                }, false);
+            }
+
+            function copyDetailRow() {
+                const sel = detailGrid.getSelectedRows();
+                if (!sel || sel.length === 0) {
+                    notify('복사할 행을 선택해 주세요.', 'warning');
+                    return;
+                }
+                const src = Object.assign({}, sel[0].getData());
+                delete src.origFromGuganAek;
+                delete src.origToGuganAek;
+                src.isNew = true;
+                src.isUpdated = false;
+                src.isDeleted = false;
+                src.rowStatus = 'C';
+                detailGrid.addRow(src, false);
+            }
+
+            function deleteDetailRow() {
+                const sel = detailGrid.getSelectedRows();
+                if (!sel || sel.length === 0) {
+                    notify('삭제할 행을 선택해 주세요.', 'warning');
+                    return;
+                }
+                sel.forEach(row => {
+                    const d = row.getData();
+                    if (!d.isNew) {
+                        d.isDeleted = true;
+                        d.rowStatus = 'D';
+                        deletedDetails.push(d);
+                    }
+                    row.delete();
+                });
+            }
+
+            async function saveDetails() {
+                const rows = detailGrid.getData();
+                const changed = rows.filter(r => r && (r.isNew || r.isUpdated || r.rowStatus === 'C' || r.rowStatus === 'U'));
+                const details = deletedDetails.concat(changed);
+                if (details.length === 0) {
+                    notify('저장할 변경 내역이 없습니다.', 'info');
+                    return;
+                }
+                try {
+                    const csrfToken = document.querySelector('meta[name="_csrf"]')?.getAttribute('content');
+                    const csrfHeader = document.querySelector('meta[name="_csrf_header"]')?.getAttribute('content');
+                    const headers = { 'Content-Type': 'application/json' };
+                    if (csrfToken && csrfHeader) headers[csrfHeader] = csrfToken;
+
+                    const res = await fetch('/api/codemanagement/ja990m/save', {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers,
+                        body: JSON.stringify({ corpGr: corpGr || '', details })
+                    });
+                    const data = await res.json();
+                    if (!res.ok || !data.success) {
+                        notify((data && data.message) || '저장에 실패했습니다.', 'error');
+                        return;
+                    }
+                    notify(data.message || '저장이 완료되었습니다.', 'success');
+                    await loadDetailList(selectedTrCoCd);
+                } catch (e) {
+                    console.error('W_JA990M 저장 오류:', e);
+                    notify('저장 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            function bindDetailNav() {
+                const nav = pane.querySelector('.detail-section .detail-nav-group');
+                if (!nav) return;
+                nav.addEventListener('click', e => {
+                    const btn = e.target.closest('button');
+                    if (!btn) return;
+                    const action = btn.dataset.action || btn.className;
+                    if (action.includes('btn-nav-input') || btn.title === '입력') addDetailRow();
+                    else if (action.includes('btn-nav-copy') || btn.title === '복사') copyDetailRow();
+                    else if (action.includes('btn-nav-delete') || btn.title === '삭제') deleteDetailRow();
+                    else if (action.includes('btn-nav-save') || btn.title === '저장') saveDetails();
+                });
+            }
+
+            function bindToolbar() {
+                pane.onSearch = () => loadMasterList();
+                pane.onInput = () => addDetailRow();
+                pane.onCopy = () => copyDetailRow();
+                pane.onDelete = () => deleteDetailRow();
+                pane.onSave = () => saveDetails();
+                pane.onExcel = () => {
+                    if (detailGrid) detailGrid.download('xlsx', 'W_JA990M_수수료율.xlsx', { sheetName: '수수료율' });
+                };
+                pane.onRefresh = () => loadMasterList();
+            }
+
+            async function init() {
+                buildGrids();
+                bindDetailNav();
+                bindToolbar();
+
+                if (typeof window.initAamsSplitters === 'function') {
+                    window.initAamsSplitters(pane);
+                }
+
+                await loadMasterList();
+            }
+
+            init();
+        })();
+    </script>
+</div>
+</html>

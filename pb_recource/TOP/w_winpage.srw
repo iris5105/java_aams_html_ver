@@ -305,43 +305,52 @@ end type
 
 type p_close from w_window1st1ncn`p_close within w_winpage
 integer taborder = 10
+string powertiptext = "현재화면을 종료합니다."
 end type
 
 type p_excel from w_window1st1ncn`p_excel within w_winpage
 integer taborder = 90
+string powertiptext = "활성화된 화면자료를 엑셀로 저장합니다."
 end type
 
 type p_print from w_window1st1ncn`p_print within w_winpage
 integer taborder = 80
+string powertiptext = "활성화된 화면자료를 출력합니다."
 end type
 
 type p_delete from w_window1st1ncn`p_delete within w_winpage
 integer taborder = 70
 boolean enabled = false
+string powertiptext = "활성화된 화면 선택자료를 삭제합니다."
 end type
 
 type p_update from w_window1st1ncn`p_update within w_winpage
 integer taborder = 60
 boolean enabled = false
+string powertiptext = "현재화면 등록 또는 삭제된 자료를 DB에 저장합니다."
 end type
 
 type p_input from w_window1st1ncn`p_input within w_winpage
 integer taborder = 40
 boolean enabled = false
+string powertiptext = "활성화된 화면 초기자료를 입력합니다."
 end type
 
 type p_retrieve from w_window1st1ncn`p_retrieve within w_winpage
 integer taborder = 30
+string powertiptext = "조회조건 값으로 자료를 조회 합니다."
 end type
 
 type p_clear from w_window1st1ncn`p_clear within w_winpage
 boolean enabled = false
+string powertiptext = "조회조건 입력상태를 활성화 합니다."
 end type
 
 type p_copy from w_window1st1ncn`p_copy within w_winpage
 integer y = 16
 integer taborder = 50
 boolean enabled = false
+string powertiptext = "활성화된 화면 선택자료를 복사합니다."
 end type
 
 type dw_c from fw_u_dwo within w_winpage
@@ -385,14 +394,15 @@ end event
 event constructor;IF	f_null (dataobject) THEN RETURN
 
 MODIFY ('datawindow.selected.mouse=no datawindow.grid.columnmove=no')
-CHOOSE CASE dataobject
-	CASE 'dc_2ymd_dddw','dc_xx_ymd','dc_ymd','dc_ymd_dddw','dc_ymd_dddw2','dc_ymd_dddw3','dc_ymd_dddw3_xx','dc_ymd_dddw_xx'
-		f_dw_cond1 (THIS, dataobject, TITLE, ii_dddw_position, ii_dddw_width, ii_dddw_width2, ii_dddw_width3, ii_rcd_width)
-	CASE 'dc_ftymd','dc_ftymd_dddw','dc_ftymd_dddw2','dc_ftymd_dddw3','dc_ftymd_dddw_xx','dc_xx_ftymd'
-		f_dw_cond2 (THIS, dataobject, TITLE, ii_dddw_position, ii_dddw_width, ii_dddw_width2, ii_dddw_width3, ii_rcd_width)
-	CASE 'dc_dddw_ym','dc_ftmm','dc_ftmm_dddw2','dc_ym_dddw3','dc_yyyy','dc_yyyy_dddw2'
-		f_dw_cond3 (THIS, dataobject, TITLE, ii_dddw_position, ii_dddw_width, ii_dddw_width2, ii_dddw_width3, ii_rcd_width)
-END CHOOSE
+//CHOOSE CASE dataobject
+//	CASE 'dc_2ymd_dddw','dc_xx_ymd','dc_ymd','dc_ymd_dddw','dc_ymd_dddw2','dc_ymd_dddw3','dc_ymd_dddw3_xx','dc_ymd_dddw_xx'
+//		f_dw_cond1 (THIS, dataobject, TITLE, ii_dddw_position, ii_dddw_width, ii_dddw_width2, ii_dddw_width3, ii_rcd_width)
+//	CASE 'dc_ftymd','dc_ftymd_dddw','dc_ftymd_dddw2','dc_ftymd_dddw3','dc_ftymd_dddw_xx','dc_xx_ftymd'
+//		f_dw_cond2 (THIS, dataobject, TITLE, ii_dddw_position, ii_dddw_width, ii_dddw_width2, ii_dddw_width3, ii_rcd_width)
+//	CASE 'dc_dddw_ym','dc_ftmm','dc_ftmm_dddw2','dc_ym_dddw3','dc_yyyy','dc_yyyy_dddw2'
+//		f_dw_cond3 (THIS, dataobject, TITLE, ii_dddw_position, ii_dddw_width, ii_dddw_width2, ii_dddw_width3, ii_rcd_width)
+//END CHOOSE
+		f_dw_cond (THIS, dataobject, TITLE, ii_dddw_position, ii_dddw_width, ii_dddw_width2, ii_dddw_width3, ii_rcd_width)
 call super::constructor
 end event
 

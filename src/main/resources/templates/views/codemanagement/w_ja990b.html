@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<div class="view-container layout-split ja990b-container layout-mobile-stack-container" th:fragment="ja990bView">
+
+    <style>
+        .ja990b-modal-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.45);
+            z-index: 9500;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+        .ja990b-modal-backdrop.open {
+            display: flex;
+        }
+        .ja990b-modal-dialog {
+            width: min(860px, 95vw);
+            height: min(560px, 85vh);
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            box-shadow: 0 20px 35px rgba(15, 23, 42, 0.25);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .ja990b-modal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 12px;
+            background: #f8fafc;
+            border-bottom: 1px solid #cbd5e1;
+            font-size: 13px;
+            font-weight: 700;
+            color: #1e293b;
+        }
+        .ja990b-modal-body {
+            flex: 1 1 0%;
+            min-height: 0;
+            padding: 8px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .ja990b-modal-hint {
+            font-size: 11px;
+            color: #475569;
+        }
+        .ja990b-modal-footer {
+            display: flex;
+            justify-content: flex-end;
+            gap: 6px;
+            padding: 8px 12px;
+            background: #f8fafc;
+            border-top: 1px solid #e2e8f0;
+        }
+        .ja990b-container .ja990b-code-cell {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 4px;
+            width: 100%;
+        }
+        .ja990b-container .ja990b-code-text {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .ja990b-container .ja990b-code-btn {
+            border: 1px solid #000000;
+            border-radius: 3px;
+            background: #ffffff;
+            color: #334155;
+            cursor: pointer;
+            padding: 2px 3px;
+            font-size: 11px;
+            line-height: 1;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .ja990b-container .ja990b-code-btn:hover {
+            color: #1d4ed8;
+            background-color: #eff6ff;
+        }
+    </style>
+
+    <!-- Row 1: Top Action Toolbar -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- Row 2: Filter Bar (운용사 + 코드추가) -->
+    <div class="filter-bar">
+        <div class="filter-left">
+            <div class="filter-item">
+                <label for="ja990bCorpGr">운용사</label>
+                <select id="ja990bCorpGr" name="corpGr" class="filter-select" style="min-width: 190px;"></select>
+            </div>
+            <button type="button" class="t-btn btn-action" id="btnJa990bCodeAdd"
+                    style="background-color: #2563eb; color: #fff; border-color: #1d4ed8;">
+                <i class="fa-solid fa-plus"></i> 코드추가
+            </button>
+        </div>
+    </div>
+
+    <!-- Main Top-Bottom Split Layout (wt_listdetail) -->
+    <div class="layout-split-v split-body" data-split-key="W_JA990B_MAIN" data-default-ratio="62:38">
+        <!-- Top: Master Grid (d_ja990b1) -->
+        <div class="pane-top master-section">
+            <div class="pane-header">
+                <span><i class="fa-solid fa-building-columns"></i> 매매처 목록</span>
+            </div>
+            <div class="pane-body">
+                <div id="ja990b-master-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+            </div>
+        </div>
+
+        <!-- Bottom: Detail Grid (d_ja990b2) -->
+        <div class="pane-bottom detail-section">
+            <div class="pane-header" style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                <span><i class="fa-solid fa-percent"></i> <span id="ja990b-detail-title">수수료 구간</span></span>
+                <div th:replace="~{fragments/grid/detail_nav :: detailNav(targetGrid='#ja990b-detail-grid', fileName='매매처_수수료구간', buttons='1111111111')}"></div>
+            </div>
+            <div class="pane-body">
+                <div id="ja990b-detail-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 매매처 추가정보 모달 (w_szx2mm_add) -->
+    <div class="ja990b-modal-backdrop" id="ja990bAddModal" role="dialog" aria-modal="true" aria-labelledby="ja990bAddModalTitle">
+        <div class="ja990b-modal-dialog">
+            <div class="ja990b-modal-header">
+                <span id="ja990bAddModalTitle"><i class="fa-solid fa-circle-plus"></i> 매매처 추가정보</span>
+                <button type="button" class="t-btn" id="btnJa990bAddClose"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="ja990b-modal-body">
+                <div class="ja990b-modal-hint">다른 운용사에 등록된 사용 중 매매처 중 현재 운용사에 미등록된 목록입니다. 행을 더블클릭하거나 선택 후 [추가]를 누르세요.</div>
+                <div id="ja990b-add-grid" class="tabulator-aams-grid" style="flex: 1 1 0%; min-height: 0;"></div>
+            </div>
+            <div class="ja990b-modal-footer">
+                <button type="button" class="t-btn btn-action" id="btnJa990bAddConfirm" style="background-color: #2563eb; color: #fff; border-color: #1d4ed8;">추가</button>
+                <button type="button" class="t-btn" id="btnJa990bAddCancel">닫기</button>
+            </div>
+        </div>
+    </div>
+
+    <script th:inline="javascript">
+        (function () {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+            if (!pane) return;
+
+            const q = sel => pane.querySelector(sel);
+            const initialCorpGr = /*[[${corpGr}]]*/ '';
+
+            let masterGrid = null;
+            let detailGrid = null;
+            let addGrid = null;
+            let activeGridKey = 'MASTER';
+            let selectedKsdCd = '';
+
+            let deletedMasters = [];
+            let deletedDetails = [];
+            const dddwOptionsMap = { tr_gb: [] };
+
+            function notify(msg, type) {
+                if (typeof window.showToast === 'function') {
+                    window.showToast(msg, type || 'info');
+                } else {
+                    alert(msg);
+                }
+            }
+
+            function getCurrentCorpGr() {
+                const sel = q('#ja990bCorpGr');
+                return (sel && sel.value) ? sel.value.trim() : (initialCorpGr || '');
+            }
+
+            function fetchJson(url) {
+                return fetch(url, { credentials: 'same-origin' }).then(res => {
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    return res.json();
+                });
+            }
+
+            function getDddwLabel(key, val) {
+                if (typeof window.f_dddwctl === 'function' && typeof window.f_dddwctl.getLabel === 'function') {
+                    return window.f_dddwctl.getLabel(dddwOptionsMap, key, val) || (val != null ? String(val) : '');
+                }
+                return val != null ? String(val) : '';
+            }
+
+            function toEditorValues(key) {
+                const list = dddwOptionsMap[key] || [];
+                return list.map(it => {
+                    const code = (it.code != null ? it.code : (it.SEBU_CD != null ? it.SEBU_CD : (it.cd != null ? it.cd : ''))).toString().trim();
+                    const name = (it.name != null ? it.name : (it.SEBU_CD_NM != null ? it.SEBU_CD_NM : (it.dscr != null ? it.dscr : code))).toString().trim();
+                    return { value: code, label: name, code: code, name: name };
+                });
+            }
+
+            function buildDddwEditorParams(key, codeTitle, nameTitle) {
+                const formatter = (typeof window.f_dddwctl === 'function' && typeof window.f_dddwctl.get2ColItemFormatter === 'function')
+                    ? window.f_dddwctl.get2ColItemFormatter(codeTitle, nameTitle)
+                    : undefined;
+                return {
+                    valuesLookup: () => toEditorValues(key),
+                    autocomplete: false,
+                    listOnEmpty: true,
+                    itemFormatter: formatter
+                };
+            }
+
+            function markEdited(cell) {
+                const d = cell.getRow().getData();
+                if (!d.isNew) {
+                    d.isUpdated = true;
+                    d.rowStatus = 'U';
+                }
+            }
+
+            function fmtNum(val, decimals) {
+                if (val == null || val === '') return '';
+                const num = Number(val);
+                if (isNaN(num)) return String(val);
+                return num.toLocaleString(undefined, { minimumFractionDigits: decimals || 0, maximumFractionDigits: decimals || 0 });
+            }
+
+            async function loadFiltersAndDddw() {
+                if (typeof window.f_dddwctl !== 'function') return;
+                const corpSelect = q('#ja990bCorpGr');
+                try {
+                    await window.f_dddwctl(corpSelect, 'dddw | corp_gr', initialCorpGr || '', '', 1, "substrb(company_name,1,1) != '*'", {
+                        defaultVal: initialCorpGr || ''
+                    });
+                } catch (e) {
+                    console.warn('W_JA990B 운용사 DDDW 로드 실패:', e);
+                }
+
+                try {
+                    const trGbList = await window.f_dddwctl('tr_gb', getCurrentCorpGr(), '', 1, '');
+                    dddwOptionsMap.tr_gb = Array.isArray(trGbList) ? trGbList : [];
+                } catch (e) {
+                    console.warn('W_JA990B tr_gb DDDW 로드 실패:', e);
+                }
+            }
+
+            function openCodeSearchForCell(cell, columnNm, codeField, nameField, title) {
+                if (!window.DynamicCodeSearch || typeof window.DynamicCodeSearch.openModal !== 'function') {
+                    notify('코드 검색 기능을 사용할 수 없습니다.', 'warning');
+                    return;
+                }
+                const row = cell.getRow();
+                const d = row.getData();
+                window.DynamicCodeSearch.openModal({
+                    columnNm: columnNm,
+                    seq: 1,
+                    corpGr: getCurrentCorpGr(),
+                    initialKeyword: d[codeField] || '',
+                    title: title,
+                    onSelect: (code, name) => {
+                        const patch = {};
+                        patch[codeField] = code != null ? code : '';
+                        if (nameField) patch[nameField] = name != null ? name : '';
+                        if (!d.isNew) {
+                            patch.isUpdated = true;
+                            patch.rowStatus = 'U';
+                        }
+                        row.update(patch);
+                    }
+                });
+            }
+
+            function makeCodeSearchFormatter(columnNm, codeField, nameField, title) {
+                return function (cell) {
+                    const val = cell.getValue() ?? '';
+                    const wrap = document.createElement('div');
+                    wrap.className = 'ja990b-code-cell';
+
+                    const span = document.createElement('span');
+                    span.className = 'ja990b-code-text';
+                    span.textContent = val;
+
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'ja990b-code-btn';
+                    btn.title = title;
+                    btn.innerHTML = '<i class="fa-solid fa-magnifying-glass"></i>';
+                    btn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        openCodeSearchForCell(cell, columnNm, codeField, nameField, title);
+                    });
+
+                    wrap.appendChild(span);
+                    wrap.appendChild(btn);
+                    return wrap;
+                };
+            }
+
+            function buildGrids() {
+                masterGrid = new Tabulator(q('#ja990b-master-grid'), {
+                    layout: 'fitDataFill',
+                    height: '100%',
+                    selectable: 1,
+                    placeholder: '조회된 매매처가 없습니다.',
+                    columns: [
+                        { title: 'No.', headerSort: false, formatter: 'rownum', hozAlign: 'center', width: 45, resizable: false, frozen: true },
+                        {
+                            title: '미<br>사용',
+                            field: 'used',
+                            width: 52,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            formatter: cell => '<input type="checkbox" ' + (cell.getValue() === '0' ? 'checked' : '') + ' style="pointer-events:none;">',
+                            cellClick: (e, cell) => {
+                                const row = cell.getRow();
+                                const d = row.getData();
+                                const next = (d.used === '0') ? '1' : '0';
+                                row.update({ used: next, isUpdated: !d.isNew, rowStatus: d.isNew ? 'C' : 'U' });
+                            }
+                        },
+                        {
+                            title: '구분',
+                            field: 'trGb',
+                            width: 95,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            formatter: cell => getDddwLabel('tr_gb', cell.getValue()),
+                            editor: 'list',
+                            editorParams: buildDddwEditorParams('tr_gb', '코드', '구분'),
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: markEdited
+                        },
+                        {
+                            title: '매매처',
+                            field: 'ksdCd',
+                            width: 105,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            editor: 'input',
+                            editorParams: { elementAttributes: { maxlength: '5', style: 'text-transform:uppercase;' } },
+                            formatter: makeCodeSearchFormatter('ksd_cd', 'ksdCd', 'xxKsdCd', '매매처 검색'),
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: cell => {
+                                const val = (cell.getValue() || '').toString().trim().toUpperCase();
+                                cell.setValue(val, true);
+                                markEdited(cell);
+                                if (window.DynamicCodeSearch && typeof window.DynamicCodeSearch.resolveCodeForCell === 'function') {
+                                    window.DynamicCodeSearch.resolveCodeForCell(cell, (ev, c) => openCodeSearchForCell(c, 'ksd_cd', 'ksdCd', 'xxKsdCd', '매매처 검색'));
+                                }
+                            }
+                        },
+                        { title: '매매처명', field: 'xxKsdCd', minWidth: 160, hozAlign: 'left', headerHozAlign: 'center', editor: 'input', cellClick: window.aamsCellEdit, editable: true, cellEdited: markEdited },
+                        {
+                            title: '예탁원<br>계좌',
+                            field: 'ksdRef',
+                            width: 75,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            editor: 'input',
+                            editorParams: { elementAttributes: { maxlength: '4' } },
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: markEdited
+                        },
+                        {
+                            title: '예탁<br>은행',
+                            field: 'bankCd',
+                            width: 95,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            editor: 'input',
+                            editorParams: { elementAttributes: { maxlength: '3', style: 'text-transform:uppercase;' } },
+                            formatter: makeCodeSearchFormatter('bank_cd', 'bankCd', 'xxBankCd', '예탁은행 검색'),
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: cell => {
+                                markEdited(cell);
+                                if (window.DynamicCodeSearch && typeof window.DynamicCodeSearch.resolveCodeForCell === 'function') {
+                                    window.DynamicCodeSearch.resolveCodeForCell(cell, (ev, c) => openCodeSearchForCell(c, 'bank_cd', 'bankCd', 'xxBankCd', '예탁은행 검색'));
+                                }
+                            }
+                        },
+                        { title: '예탁은행명', field: 'xxBankCd', minWidth: 110, hozAlign: 'left', headerHozAlign: 'center' },
+                        {
+                            title: '발행기관',
+                            field: 'compCd',
+                            width: 105,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            editor: 'input',
+                            editorParams: { elementAttributes: { maxlength: '5', style: 'text-transform:uppercase;' } },
+                            formatter: makeCodeSearchFormatter('comp_cd', 'compCd', 'xxCompCd', '발행기관 검색'),
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: cell => {
+                                markEdited(cell);
+                                if (window.DynamicCodeSearch && typeof window.DynamicCodeSearch.resolveCodeForCell === 'function') {
+                                    window.DynamicCodeSearch.resolveCodeForCell(cell, (ev, c) => openCodeSearchForCell(c, 'comp_cd', 'compCd', 'xxCompCd', '발행기관 검색'));
+                                }
+                            }
+                        },
+                        { title: '발행기관명', field: 'xxCompCd', minWidth: 130, hozAlign: 'left', headerHozAlign: 'center' },
+                        {
+                            title: '금감원',
+                            field: 'fssTrCoCd',
+                            width: 105,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            editor: 'input',
+                            editorParams: { elementAttributes: { maxlength: '7', style: 'text-transform:uppercase;' } },
+                            formatter: makeCodeSearchFormatter('fss_tr_co_cd', 'fssTrCoCd', 'xxFssTrCoCd', '금감원 매매처 검색'),
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: cell => {
+                                markEdited(cell);
+                                if (window.DynamicCodeSearch && typeof window.DynamicCodeSearch.resolveCodeForCell === 'function') {
+                                    window.DynamicCodeSearch.resolveCodeForCell(cell, (ev, c) => openCodeSearchForCell(c, 'fss_tr_co_cd', 'fssTrCoCd', 'xxFssTrCoCd', '금감원 매매처 검색'));
+                                }
+                            }
+                        },
+                        { title: '금감원부여기관명', field: 'xxFssTrCoCd', minWidth: 130, hozAlign: 'left', headerHozAlign: 'center' },
+                        {
+                            title: '거래세<br>절사',
+                            field: 'cutGb',
+                            width: 65,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            formatter: cell => '<input type="checkbox" ' + (cell.getValue() === '1' ? 'checked' : '') + ' style="pointer-events:none;">',
+                            cellClick: (e, cell) => {
+                                const row = cell.getRow();
+                                const d = row.getData();
+                                if (d.trGb !== '1') return;
+                                const next = (d.cutGb === '1') ? '0' : '1';
+                                row.update({ cutGb: next, isUpdated: !d.isNew, rowStatus: d.isNew ? 'C' : 'U' });
+                            }
+                        },
+                        {
+                            title: 'MAP매치용',
+                            field: 'map',
+                            width: 90,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            editor: 'input',
+                            editorParams: { elementAttributes: { maxlength: '6' } },
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: markEdited
+                        },
+                        { title: '선취수수료<br>배분비율(%)', field: 'divPrePer', width: 95, hozAlign: 'right', headerHozAlign: 'center', formatter: c => fmtNum(c.getValue(), 1), editor: 'number', cellClick: window.aamsCellEdit, editable: true, cellEdited: markEdited },
+                        { title: '운용보수<br>배분비율(%)', field: 'divBasicPer', width: 95, hozAlign: 'right', headerHozAlign: 'center', formatter: c => fmtNum(c.getValue(), 1), editor: 'number', cellClick: window.aamsCellEdit, editable: true, cellEdited: markEdited },
+                        { title: '성과수수료<br>배분비율(%)', field: 'divSuccessPer', width: 95, hozAlign: 'right', headerHozAlign: 'center', formatter: c => fmtNum(c.getValue(), 1), editor: 'number', cellClick: window.aamsCellEdit, editable: true, cellEdited: markEdited },
+                        { title: '비고', field: 'bigo', minWidth: 160, hozAlign: 'left', headerHozAlign: 'center', editor: 'input', cellClick: window.aamsCellEdit, editable: true, cellEdited: markEdited }
+                    ]
+                });
+
+                masterGrid.on('rowClick', (e, row) => {
+                    activeGridKey = 'MASTER';
+                    masterGrid.deselectRow();
+                    row.select();
+                    const d = row.getData();
+                    if (d && d.ksdCd && !d.isNew) {
+                        loadDetailList(d.ksdCd);
+                    } else {
+                        selectedKsdCd = d ? (d.ksdCd || '') : '';
+                        deletedDetails = [];
+                        detailGrid.replaceData([]);
+                        updateDetailTitle(selectedKsdCd);
+                    }
+                });
+
+                detailGrid = new Tabulator(q('#ja990b-detail-grid'), {
+                    layout: 'fitDataFill',
+                    height: '100%',
+                    selectable: true,
+                    placeholder: '매매처를 선택하세요.',
+                    columns: [
+                        { title: 'No.', headerSort: false, formatter: 'rownum', hozAlign: 'center', width: 45, resizable: false, frozen: true },
+                        { title: 'From 구간액', field: 'fromChgylGa', width: 150, hozAlign: 'right', headerHozAlign: 'center', formatter: c => fmtNum(c.getValue(), 0), editor: 'number', cellClick: window.aamsCellEdit, editable: true, cellEdited: markEdited },
+                        { title: 'To 구간액', field: 'toChgylGa', width: 150, hozAlign: 'right', headerHozAlign: 'center', formatter: c => fmtNum(c.getValue(), 0), editor: 'number', cellClick: window.aamsCellEdit, editable: true, cellEdited: markEdited },
+                        { title: '수수료기본금액', field: 'susuSangGa', width: 140, hozAlign: 'right', headerHozAlign: 'center', formatter: c => fmtNum(c.getValue(), 0), editor: 'number', cellClick: window.aamsCellEdit, editable: true, cellEdited: markEdited },
+                        {
+                            title: '수수료율(%)',
+                            field: 'csusuRt',
+                            width: 130,
+                            hozAlign: 'right',
+                            headerHozAlign: 'center',
+                            formatter: c => fmtNum(c.getValue(), 4),
+                            editor: 'number',
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: cell => {
+                                const val = cell.getValue();
+                                const num = (val != null && val !== '') ? Number(val) : null;
+                                const susuRt = (num != null && !isNaN(num)) ? (num / 100) : null;
+                                const d = cell.getRow().getData();
+                                cell.getRow().update({
+                                    susuRt: susuRt,
+                                    isUpdated: !d.isNew,
+                                    rowStatus: d.isNew ? 'C' : 'U'
+                                });
+                            }
+                        }
+                    ]
+                });
+
+                detailGrid.on('rowClick', () => { activeGridKey = 'DETAIL'; });
+                detailGrid.on('cellClick', () => { activeGridKey = 'DETAIL'; });
+
+                addGrid = new Tabulator(q('#ja990b-add-grid'), {
+                    layout: 'fitDataFill',
+                    height: '100%',
+                    selectable: 1,
+                    placeholder: '추가 가능한 매매처가 없습니다.',
+                    columns: [
+                        { title: 'No.', headerSort: false, formatter: 'rownum', hozAlign: 'center', width: 45, resizable: false },
+                        { title: '구분', field: 'trGb', width: 90, hozAlign: 'center', formatter: cell => getDddwLabel('tr_gb', cell.getValue()) },
+                        { title: '매매처', field: 'ksdCd', width: 90, hozAlign: 'center' },
+                        { title: '매매처명', field: 'xxKsdCd', minWidth: 160, hozAlign: 'left' },
+                        { title: '금감원', field: 'fssTrCoCd', width: 90, hozAlign: 'center' },
+                        { title: '금감원부여기관명', field: 'xxFssTrCoCd', minWidth: 150, hozAlign: 'left' },
+                        {
+                            title: '거래세절사',
+                            field: 'cutGb',
+                            width: 85,
+                            hozAlign: 'center',
+                            formatter: cell => '<input type="checkbox" ' + (cell.getValue() === '1' ? 'checked' : '') + ' disabled>'
+                        }
+                    ]
+                });
+
+                addGrid.on('rowDblClick', (e, row) => {
+                    submitAddCandidate(row.getData());
+                });
+            }
+
+            function updateDetailTitle(ksdCd) {
+                const el = q('#ja990b-detail-title');
+                if (el) {
+                    el.textContent = ksdCd ? ('수수료 구간 (' + ksdCd + ')') : '수수료 구간';
+                }
+            }
+
+            async function loadMasterList() {
+                const corp = getCurrentCorpGr();
+                if (!corp) {
+                    notify('운용사를 선택해 주세요.', 'warning');
+                    return;
+                }
+                try {
+                    deletedMasters = [];
+                    deletedDetails = [];
+                    const list = await fetchJson('/api/codemanagement/ja990b/master?corpGr=' + encodeURIComponent(corp));
+                    await masterGrid.replaceData(Array.isArray(list) ? list : []);
+                    const rows = masterGrid.getRows();
+                    if (rows.length > 0) {
+                        masterGrid.deselectRow();
+                        rows[0].select();
+                        await loadDetailList(rows[0].getData().ksdCd);
+                    } else {
+                        selectedKsdCd = '';
+                        await detailGrid.replaceData([]);
+                        updateDetailTitle('');
+                    }
+                    if (typeof window.setPaneToolbarState === 'function') {
+                        window.setPaneToolbarState(pane, 'retrieved');
+                    }
+                } catch (e) {
+                    console.error('W_JA990B 마스터 조회 오류:', e);
+                    notify('조회 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            async function loadDetailList(ksdCd) {
+                selectedKsdCd = ksdCd || '';
+                deletedDetails = [];
+                updateDetailTitle(selectedKsdCd);
+                const corp = getCurrentCorpGr();
+                if (!corp || !selectedKsdCd) {
+                    await detailGrid.replaceData([]);
+                    return;
+                }
+                try {
+                    const list = await fetchJson('/api/codemanagement/ja990b/detail?corpGr=' + encodeURIComponent(corp) + '&trCoCd=' + encodeURIComponent(selectedKsdCd));
+                    await detailGrid.replaceData(Array.isArray(list) ? list : []);
+                } catch (e) {
+                    console.error('W_JA990B 디테일 조회 오류:', e);
+                    notify('수수료 구간 조회 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            async function openAddModal() {
+                const corp = getCurrentCorpGr();
+                if (!corp) {
+                    notify('운용사를 선택해 주세요.', 'warning');
+                    return;
+                }
+                const modal = q('#ja990bAddModal');
+                modal.classList.add('open');
+                try {
+                    const list = await fetchJson('/api/codemanagement/ja990b/add-candidates?corpGr=' + encodeURIComponent(corp));
+                    await addGrid.replaceData(Array.isArray(list) ? list : []);
+                    requestAnimationFrame(() => addGrid.redraw(true));
+                } catch (e) {
+                    console.error('W_JA990B 추가정보 조회 실패:', e);
+                    notify('매매처 추가정보 조회에 실패했습니다.', 'error');
+                }
+            }
+
+            function closeAddModal() {
+                q('#ja990bAddModal').classList.remove('open');
+            }
+
+            async function submitAddCandidate(candidate) {
+                if (!candidate || !candidate.ksdCd) {
+                    notify('추가할 매매처를 선택해 주세요.', 'warning');
+                    return;
+                }
+                const corp = getCurrentCorpGr();
+                try {
+                    const csrfToken = document.querySelector('meta[name="_csrf"]')?.getAttribute('content');
+                    const csrfHeader = document.querySelector('meta[name="_csrf_header"]')?.getAttribute('content');
+                    const headers = { 'Content-Type': 'application/json' };
+                    if (csrfToken && csrfHeader) headers[csrfHeader] = csrfToken;
+
+                    const res = await fetch('/api/codemanagement/ja990b/add?corpGr=' + encodeURIComponent(corp), {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers,
+                        body: JSON.stringify(candidate)
+                    });
+                    const data = await res.json();
+                    if (!res.ok || !data.success) {
+                        notify((data && data.message) || '매매처 추가에 실패했습니다.', 'error');
+                        return;
+                    }
+                    notify(data.message || '매매처가 추가되었습니다.', 'success');
+                    closeAddModal();
+                    await loadMasterList();
+                } catch (e) {
+                    console.error('W_JA990B 매매처 추가 오류:', e);
+                    notify('매매처 추가 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            function addRow(targetType) {
+                const corp = getCurrentCorpGr();
+                if (targetType === 'DETAIL') {
+                    if (!selectedKsdCd) {
+                        notify('먼저 매매처를 선택해 주세요.', 'warning');
+                        return;
+                    }
+                    detailGrid.addRow({
+                        corpGr: corp,
+                        trCoCd: selectedKsdCd,
+                        fromChgylGa: null,
+                        toChgylGa: null,
+                        susuSangGa: 0,
+                        susuRt: 0,
+                        csusuRt: 0,
+                        isNew: true,
+                        rowStatus: 'C'
+                    }, false);
+                } else {
+                    masterGrid.addRow({
+                        corpGr: corp,
+                        ksdCd: '',
+                        xxKsdCd: '',
+                        trGb: '1',
+                        used: '1',
+                        cutGb: '0',
+                        isNew: true,
+                        rowStatus: 'C'
+                    }, false);
+                }
+            }
+
+            function copyRow(targetType) {
+                const grid = targetType === 'DETAIL' ? detailGrid : masterGrid;
+                const sel = grid ? grid.getSelectedRows() : [];
+                if (!sel || sel.length === 0) {
+                    notify('복사할 행을 선택해 주세요.', 'warning');
+                    return;
+                }
+                const src = Object.assign({}, sel[0].getData());
+                delete src.origCorpGr;
+                delete src.origKsdCd;
+                delete src.origFromChgylGa;
+                delete src.origToChgylGa;
+                src.isNew = true;
+                src.isUpdated = false;
+                src.isDeleted = false;
+                src.rowStatus = 'C';
+                grid.addRow(src, false);
+            }
+
+            function deleteRow(targetType) {
+                const grid = targetType === 'DETAIL' ? detailGrid : masterGrid;
+                const deletedArr = targetType === 'DETAIL' ? deletedDetails : deletedMasters;
+                const sel = grid ? grid.getSelectedRows() : [];
+                if (!sel || sel.length === 0) {
+                    notify('삭제할 행을 선택해 주세요.', 'warning');
+                    return;
+                }
+                sel.forEach(row => {
+                    const d = row.getData();
+                    if (!d.isNew) {
+                        d.isDeleted = true;
+                        d.rowStatus = 'D';
+                        deletedArr.push(d);
+                    }
+                    row.delete();
+                });
+            }
+
+            function collectChanges(grid, deletedArr) {
+                const rows = grid ? grid.getData() : [];
+                const changed = rows.filter(r => r && (r.isNew || r.isUpdated || r.rowStatus === 'C' || r.rowStatus === 'U'));
+                return (deletedArr || []).concat(changed);
+            }
+
+            async function saveAll() {
+                const corp = getCurrentCorpGr();
+                const masters = collectChanges(masterGrid, deletedMasters);
+                const details = collectChanges(detailGrid, deletedDetails);
+                if (masters.length === 0 && details.length === 0) {
+                    notify('저장할 변경 내역이 없습니다.', 'info');
+                    return;
+                }
+                try {
+                    const csrfToken = document.querySelector('meta[name="_csrf"]')?.getAttribute('content');
+                    const csrfHeader = document.querySelector('meta[name="_csrf_header"]')?.getAttribute('content');
+                    const headers = { 'Content-Type': 'application/json' };
+                    if (csrfToken && csrfHeader) headers[csrfHeader] = csrfToken;
+
+                    const res = await fetch('/api/codemanagement/ja990b/save', {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers,
+                        body: JSON.stringify({ corpGr: corp, masters, details })
+                    });
+                    const data = await res.json();
+                    if (!res.ok || !data.success) {
+                        notify((data && data.message) || '저장에 실패했습니다.', 'error');
+                        return;
+                    }
+                    notify(data.message || '저장이 완료되었습니다.', 'success');
+                    await loadMasterList();
+                } catch (e) {
+                    console.error('W_JA990B 저장 오류:', e);
+                    notify('저장 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            function bindEvents() {
+                q('#btnJa990bCodeAdd').addEventListener('click', openAddModal);
+                q('#btnJa990bAddClose').addEventListener('click', closeAddModal);
+                q('#btnJa990bAddCancel').addEventListener('click', closeAddModal);
+                q('#btnJa990bAddConfirm').addEventListener('click', () => {
+                    const sel = addGrid ? addGrid.getSelectedRows() : [];
+                    submitAddCandidate(sel.length > 0 ? sel[0].getData() : null);
+                });
+                q('#ja990bCorpGr').addEventListener('change', () => loadMasterList());
+
+                const nav = pane.querySelector('.detail-section .detail-nav-group');
+                if (nav) {
+                    nav.addEventListener('click', e => {
+                        const btn = e.target.closest('button');
+                        if (!btn) return;
+                        activeGridKey = 'DETAIL';
+                        const action = btn.dataset.action || btn.className;
+                        if (action.includes('btn-nav-input') || btn.title === '입력') addRow('DETAIL');
+                        else if (action.includes('btn-nav-copy') || btn.title === '복사') copyRow('DETAIL');
+                        else if (action.includes('btn-nav-delete') || btn.title === '삭제') deleteRow('DETAIL');
+                        else if (action.includes('btn-nav-save') || btn.title === '저장') saveAll();
+                    });
+                }
+            }
+
+            function bindToolbar() {
+                pane.onSearch = () => loadMasterList();
+                pane.onInput = () => addRow(activeGridKey);
+                pane.onCopy = () => copyRow(activeGridKey);
+                pane.onDelete = () => deleteRow(activeGridKey);
+                pane.onSave = () => saveAll();
+                pane.onExcel = () => {
+                    const grid = activeGridKey === 'DETAIL' ? detailGrid : masterGrid;
+                    if (grid) grid.download('xlsx', 'W_JA990B_' + activeGridKey + '.xlsx', { sheetName: activeGridKey });
+                };
+                pane.onRefresh = () => loadMasterList();
+            }
+
+            async function init() {
+                await loadFiltersAndDddw();
+                buildGrids();
+                bindEvents();
+                bindToolbar();
+
+                if (typeof window.initAamsSplitters === 'function') {
+                    window.initAamsSplitters(pane);
+                }
+
+                await loadMasterList();
+            }
+
+            init();
+        })();
+    </script>
+</div>
+</html>

@@ -64,6 +64,9 @@ Else
 End IF
 end event
 
+event ue_activate;call super::ue_activate;IF dw_list.enabled THEN dw_list.uf_find ("fund_cd='" + gaa.fund_cd + "'")
+end event
+
 type lb_dirlist from wt_list`lb_dirlist within w_ja020c
 end type
 
@@ -177,7 +180,7 @@ end event
 event dw_c::ue_setcodesearch;call super::ue_setcodesearch;CHOOSE CASE GetColumnName ()
    CASE 'koscom_cd'
       IF ib_manageData  Then
-			IF	POS (Object.dddw [1],'F11,F12,F13,F14')>0	Then
+			IF	POS ('F11,F12,F13,F14', Object.dddw [1])>0	Then
 	         rs_Where = "balh_co in (select balh_co from sjt0bm where corp_gr='" + gaa.corp_gr + "' and nvl(sury_ymd,'" + string (idt_workdate,'yyyy.mm.dd') + "')='" + string (idt_workdate,'yyyy.mm.dd') + "') And danc_gb in ('A','C','D')"
 			End IF
       Else

@@ -25,4 +25,31 @@ public class Szx0wa {
 
     @Column(name = "CURRENCY", length = 10)
     private String currency;
+
+    @Column(name = "NATION_HNM", length = 80)
+    private String nationHnm;
+
+    @Column(name = "NATION_ENM", length = 40)
+    private String nationEnm;
+
+    @Column(name = "CURRENCY_GB", length = 1)
+    private String currencyGb;
+
+    @Column(name = "SJX0JB", length = 1)
+    private String sjx0jb;
+
+    @Column(name = "CURRENCY_NM", length = 40)
+    private String currencyNm;
+
+    @Column(name = "CURRENCY_ENM", length = 80)
+    private String currencyEnm;
+
+    @Column(name = "GROUP_NM", length = 60)
+    private String groupNm;
+
+    @Column(name = "API_ID", length = 3)
+    private String apiId;
+
+    @Column(name = "UNIT_AEK")
+    private java.math.BigDecimal unitAek;
 }

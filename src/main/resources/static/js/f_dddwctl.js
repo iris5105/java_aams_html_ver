@@ -405,9 +405,21 @@
         </div>`;
     }
 
+    function render1ColRowHtml(name) {
+        return `<div class="dddw-2col-row">
+            <span class="dddw-col-name">${name}</span>
+        </div>`;
+    }
+
     function renderHeaderHtml(codeTitle, nameTitle) {
         return `<div class="dddw-header-row">
             <span class="dddw-hdr-code">${codeTitle || '코드'}</span>
+            <span class="dddw-hdr-name">${nameTitle || '명칭'}</span>
+        </div>`;
+    }
+
+    function render1ColHeaderHtml(nameTitle) {
+        return `<div class="dddw-header-row">
             <span class="dddw-hdr-name">${nameTitle || '명칭'}</span>
         </div>`;
     }
@@ -703,6 +715,41 @@
     }
 
     /**
+     * Internal Branch 3: Tabulator Inline 1-Column List Editor Formatter (Label-only with DDDW style)
+     */
+    function createTabulator1ColFormatter(nameTitle) {
+        const nTitle = nameTitle || "명칭";
+
+        return function (label, value, item, element) {
+            const name = (item && item.label != null)
+                ? item.label
+                : ((item && item.name != null) ? item.name : (label != null ? label : value));
+
+            setTimeout(() => {
+                if (element && element.parentElement) {
+                    const listEl = element.parentElement;
+                    listEl.classList.add('dddw-2col-list', 'dddw-1col-list');
+
+                    let header = listEl.querySelector('.dddw-header-row');
+                    if (!header) {
+                        const headerWrapper = document.createElement('div');
+                        headerWrapper.innerHTML = render1ColHeaderHtml(nTitle);
+                        header = headerWrapper.firstElementChild;
+                        listEl.insertBefore(header, listEl.firstChild);
+                    }
+
+                    if (!listEl.dataset.autoFitted) {
+                        listEl.dataset.autoFitted = "true";
+                        listEl.style.width = "max-content";
+                    }
+                }
+            }, 0);
+
+            return render1ColRowHtml(name != null ? name : "");
+        };
+    }
+
+    /**
      * Unified 2-Column DDDW Formatter & Component Converter (Development Guide Rule 6)
      * Automatically branches based on input arguments:
      *
@@ -732,6 +779,16 @@
         }
 
         return createTabulatorFormatter(arg1, arg2, arg3);
+    };
+
+    /**
+     * 1-Column Label-Only List Editor Formatter (reuses DDDW dropdown styling without code badge)
+     *
+     * @param {string} [nameTitle='명칭'] Sticky header title
+     * @returns {function} Tabulator itemFormatter callback
+     */
+    f_dddwctl.get1ColItemFormatter = function (nameTitle) {
+        return createTabulator1ColFormatter(nameTitle);
     };
 
     // Global Alias for backward compatibility

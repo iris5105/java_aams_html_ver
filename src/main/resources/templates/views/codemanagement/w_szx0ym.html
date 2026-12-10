@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<div class="view-container layout-split szx0ym-container layout-mobile-stack-container" th:fragment="szx0ymView">
+
+    <!-- Row 1: Top Action Toolbar -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- Main Left-Right Split Layout (wt_vertdetail) -->
+    <div class="layout-split-h split-body" data-split-key="W_SZX0YM_MAIN" data-default-ratio="35:65">
+        <!-- Left: Master Grid (d_szx0ym_1) -->
+        <div class="pane-left master-section">
+            <div class="pane-header">
+                <span><i class="fa-solid fa-calendar-days"></i> 년월구분</span>
+            </div>
+            <div class="pane-body">
+                <div id="szx0ym-master-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+            </div>
+        </div>
+
+        <!-- Right: Detail Grid (d_szx0ym_2) -->
+        <div class="pane-right detail-section">
+            <div class="pane-header" style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                <span><i class="fa-solid fa-list-ol"></i> <span id="szx0ym-detail-title">년월 코드</span></span>
+                <div th:replace="~{fragments/grid/detail_nav :: detailNav(targetGrid='#szx0ym-detail-grid', fileName='년월관리', buttons='1111111111')}"></div>
+            </div>
+            <div class="pane-body">
+                <div id="szx0ym-detail-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+            </div>
+        </div>
+    </div>
+
+    <script th:inline="javascript">
+        (function () {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+            if (!pane) return;
+
+            const q = sel => pane.querySelector(sel);
+
+            let masterGrid = null;
+            let detailGrid = null;
+            let activeGridKey = 'MASTER';
+            let selectedYmdGb = '';
+
+            let deletedMasters = [];
+            let deletedDetails = [];
+
+            function notify(msg, type) {
+                if (typeof window.showToast === 'function') {
+                    window.showToast(msg, type || 'info');
+                } else {
+                    alert(msg);
+                }
+            }
+
+            function fetchJson(url) {
+                return fetch(url, { credentials: 'same-origin' }).then(res => {
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    return res.json();
+                });
+            }
+
+            function markEdited(cell) {
+                const d = cell.getRow().getData();
+                if (!d.isNew) {
+                    d.isUpdated = true;
+                    d.rowStatus = 'U';
+                }
+            }
+
+            function updateDetailColumnVisibility(ymdGb) {
+                if (!detailGrid) return;
+                const showSs = (ymdGb === 'Y' || ymdGb === 'M');
+                const showMonthCols = (ymdGb === 'M');
+
+                if (showSs) detailGrid.showColumn('ssDaeCd');
+                else detailGrid.hideColumn('ssDaeCd');
+
+                ['srsMm', 'callMm', 'putMm'].forEach(col => {
+                    if (showMonthCols) detailGrid.showColumn(col);
+                    else detailGrid.hideColumn(col);
+                });
+            }
+
+            function updateDetailTitle(ymdGb) {
+                const el = q('#szx0ym-detail-title');
+                if (el) {
+                    el.textContent = ymdGb ? ('년월 코드 (' + ymdGb + ')') : '년월 코드';
+                }
+            }
+
+            function buildGrids() {
+                masterGrid = new Tabulator(q('#szx0ym-master-grid'), {
+                    layout: 'fitDataFill',
+                    height: '100%',
+                    selectable: 1,
+                    placeholder: '조회된 년월구분이 없습니다.',
+                    columns: [
+                        { title: 'No.', headerSort: false, formatter: 'rownum', hozAlign: 'center', width: 45, resizable: false, frozen: true },
+                        {
+                            title: '년월구분',
+                            field: 'ymdGb',
+                            width: 90,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            editor: 'input',
+                            editorParams: { elementAttributes: { maxlength: '7', style: 'text-transform:uppercase;' } },
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: cell => {
+                                const val = (cell.getValue() || '').toString().trim().toUpperCase();
+                                cell.setValue(val, true);
+                                markEdited(cell);
+                                selectedYmdGb = val;
+                                updateDetailTitle(val);
+                                updateDetailColumnVisibility(val);
+                                if (detailGrid) {
+                                    detailGrid.getRows().forEach(r => {
+                                        r.update({ ymdGb: val, isUpdated: !r.getData().isNew });
+                                    });
+                                }
+                            }
+                        },
+                        {
+                            title: '년월구분명',
+                            field: 'ymdNm',
+                            minWidth: 160,
+                            hozAlign: 'left',
+                            headerHozAlign: 'center',
+                            editor: 'input',
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: markEdited
+                        }
+                    ]
+                });
+
+                masterGrid.on('rowClick', (e, row) => {
+                    activeGridKey = 'MASTER';
+                    masterGrid.deselectRow();
+                    row.select();
+                    const d = row.getData();
+                    const ymdGb = d ? (d.ymdGb || '') : '';
+                    if (d && ymdGb && !d.isNew) {
+                        loadDetailList(ymdGb);
+                    } else {
+                        selectedYmdGb = ymdGb;
+                        deletedDetails = [];
+                        updateDetailTitle(ymdGb);
+                        updateDetailColumnVisibility(ymdGb);
+                        detailGrid.replaceData([]);
+                    }
+                });
+
+                detailGrid = new Tabulator(q('#szx0ym-detail-grid'), {
+                    layout: 'fitDataFill',
+                    height: '100%',
+                    selectable: true,
+                    placeholder: '년월구분을 선택하세요.',
+                    columns: [
+                        { title: 'No.', headerSort: false, formatter: 'rownum', hozAlign: 'center', width: 45, resizable: false, frozen: true },
+                        {
+                            title: '년월 ID',
+                            field: 'ymdId',
+                            width: 100,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            editor: 'input',
+                            editorParams: { elementAttributes: { maxlength: '4', style: 'text-transform:uppercase;' } },
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: cell => {
+                                const val = (cell.getValue() || '').toString().trim().toUpperCase();
+                                cell.setValue(val, true);
+                                markEdited(cell);
+                            }
+                        },
+                        {
+                            title: 'ISIN 표기',
+                            field: 'idDaeCd',
+                            width: 100,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            editor: 'input',
+                            editorParams: { elementAttributes: { maxlength: '1' } },
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: markEdited
+                        },
+                        {
+                            title: '선물옵션<br>만기년',
+                            field: 'ssDaeCd',
+                            width: 100,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            editor: 'input',
+                            editorParams: { elementAttributes: { maxlength: '1' } },
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: markEdited
+                        },
+                        {
+                            title: '국내관리<br>해외파생월',
+                            field: 'srsMm',
+                            width: 100,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            editor: 'input',
+                            editorParams: { elementAttributes: { maxlength: '1', style: 'text-transform:uppercase;' } },
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: cell => {
+                                const val = (cell.getValue() || '').toString().trim().toUpperCase();
+                                cell.setValue(val, true);
+                                markEdited(cell);
+                            }
+                        },
+                        {
+                            title: '해외<br>CALL월',
+                            field: 'callMm',
+                            width: 90,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            editor: 'input',
+                            editorParams: { elementAttributes: { maxlength: '1', style: 'text-transform:uppercase;' } },
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: cell => {
+                                const val = (cell.getValue() || '').toString().trim().toUpperCase();
+                                cell.setValue(val, true);
+                                markEdited(cell);
+                            }
+                        },
+                        {
+                            title: '해외<br>PUT월',
+                            field: 'putMm',
+                            width: 90,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            editor: 'input',
+                            editorParams: { elementAttributes: { maxlength: '1', style: 'text-transform:uppercase;' } },
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: cell => {
+                                const val = (cell.getValue() || '').toString().trim().toUpperCase();
+                                cell.setValue(val, true);
+                                markEdited(cell);
+                            }
+                        }
+                    ]
+                });
+
+                detailGrid.on('rowClick', () => { activeGridKey = 'DETAIL'; });
+                detailGrid.on('cellClick', () => { activeGridKey = 'DETAIL'; });
+            }
+
+            async function loadMasterList() {
+                try {
+                    deletedMasters = [];
+                    deletedDetails = [];
+                    const list = await fetchJson('/api/codemanagement/szx0ym/master');
+                    await masterGrid.replaceData(Array.isArray(list) ? list : []);
+                    const rows = masterGrid.getRows();
+                    if (rows.length > 0) {
+                        masterGrid.deselectRow();
+                        rows[0].select();
+                        await loadDetailList(rows[0].getData().ymdGb);
+                    } else {
+                        selectedYmdGb = '';
+                        updateDetailTitle('');
+                        updateDetailColumnVisibility('');
+                        await detailGrid.replaceData([]);
+                    }
+                    if (typeof window.setPaneToolbarState === 'function') {
+                        window.setPaneToolbarState(pane, 'retrieved');
+                    }
+                } catch (e) {
+                    console.error('W_SZX0YM 마스터 조회 오류:', e);
+                    notify('조회 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            async function loadDetailList(ymdGb) {
+                selectedYmdGb = ymdGb || '';
+                deletedDetails = [];
+                updateDetailTitle(selectedYmdGb);
+                updateDetailColumnVisibility(selectedYmdGb);
+                if (!selectedYmdGb) {
+                    await detailGrid.replaceData([]);
+                    return;
+                }
+                try {
+                    const list = await fetchJson('/api/codemanagement/szx0ym/detail?ymdGb=' + encodeURIComponent(selectedYmdGb));
+                    await detailGrid.replaceData(Array.isArray(list) ? list : []);
+                } catch (e) {
+                    console.error('W_SZX0YM 디테일 조회 오류:', e);
+                    notify('년월 코드 조회 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            function addRow(targetType) {
+                if (targetType === 'DETAIL') {
+                    if (!selectedYmdGb) {
+                        notify('먼저 년월구분을 선택해 주세요.', 'warning');
+                        return;
+                    }
+                    detailGrid.addRow({
+                        ymdGb: selectedYmdGb,
+                        ymdId: '',
+                        idDaeCd: '',
+                        ssDaeCd: '',
+                        srsMm: '',
+                        callMm: '',
+                        putMm: '',
+                        isNew: true,
+                        rowStatus: 'C'
+                    }, false);
+                } else {
+                    masterGrid.addRow({
+                        grCd: 'HX',
+                        ymdGb: '',
+                        ymdNm: '',
+                        isNew: true,
+                        rowStatus: 'C'
+                    }, false);
+                }
+            }
+
+            function copyRow(targetType) {
+                const grid = targetType === 'DETAIL' ? detailGrid : masterGrid;
+                const sel = grid ? grid.getSelectedRows() : [];
+                if (!sel || sel.length === 0) {
+                    notify('복사할 행을 선택해 주세요.', 'warning');
+                    return;
+                }
+                const src = Object.assign({}, sel[0].getData());
+                delete src.origYmdGb;
+                delete src.origYmdId;
+                src.isNew = true;
+                src.isUpdated = false;
+                src.isDeleted = false;
+                src.rowStatus = 'C';
+                grid.addRow(src, false);
+            }
+
+            function deleteRow(targetType) {
+                const grid = targetType === 'DETAIL' ? detailGrid : masterGrid;
+                const deletedArr = targetType === 'DETAIL' ? deletedDetails : deletedMasters;
+                const sel = grid ? grid.getSelectedRows() : [];
+                if (!sel || sel.length === 0) {
+                    notify('삭제할 행을 선택해 주세요.', 'warning');
+                    return;
+                }
+                sel.forEach(row => {
+                    const d = row.getData();
+                    if (!d.isNew) {
+                        d.isDeleted = true;
+                        d.rowStatus = 'D';
+                        deletedArr.push(d);
+                    }
+                    row.delete();
+                });
+            }
+
+            function collectChanges(grid, deletedArr) {
+                const rows = grid ? grid.getData() : [];
+                const changed = rows.filter(r => r && (r.isNew || r.isUpdated || r.rowStatus === 'C' || r.rowStatus === 'U'));
+                return (deletedArr || []).concat(changed);
+            }
+
+            async function saveAll() {
+                const masters = collectChanges(masterGrid, deletedMasters);
+                const details = collectChanges(detailGrid, deletedDetails);
+                if (masters.length === 0 && details.length === 0) {
+                    notify('저장할 변경 내역이 없습니다.', 'info');
+                    return;
+                }
+                try {
+                    const csrfToken = document.querySelector('meta[name="_csrf"]')?.getAttribute('content');
+                    const csrfHeader = document.querySelector('meta[name="_csrf_header"]')?.getAttribute('content');
+                    const headers = { 'Content-Type': 'application/json' };
+                    if (csrfToken && csrfHeader) headers[csrfHeader] = csrfToken;
+
+                    const res = await fetch('/api/codemanagement/szx0ym/save', {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers,
+                        body: JSON.stringify({ masters, details })
+                    });
+                    const data = await res.json();
+                    if (!res.ok || !data.success) {
+                        notify((data && data.message) || '저장에 실패했습니다.', 'error');
+                        return;
+                    }
+                    notify(data.message || '저장이 완료되었습니다.', 'success');
+                    await loadMasterList();
+                } catch (e) {
+                    console.error('W_SZX0YM 저장 오류:', e);
+                    notify('저장 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            function bindDetailNav() {
+                const nav = pane.querySelector('.detail-section .detail-nav-group');
+                if (!nav) return;
+                nav.addEventListener('click', e => {
+                    const btn = e.target.closest('button');
+                    if (!btn) return;
+                    activeGridKey = 'DETAIL';
+                    const action = btn.dataset.action || btn.className;
+                    if (action.includes('btn-nav-input') || btn.title === '입력') addRow('DETAIL');
+                    else if (action.includes('btn-nav-copy') || btn.title === '복사') copyRow('DETAIL');
+                    else if (action.includes('btn-nav-delete') || btn.title === '삭제') deleteRow('DETAIL');
+                    else if (action.includes('btn-nav-save') || btn.title === '저장') saveAll();
+                });
+            }
+
+            function bindToolbar() {
+                pane.onSearch = () => loadMasterList();
+                pane.onInput = () => addRow(activeGridKey);
+                pane.onCopy = () => copyRow(activeGridKey);
+                pane.onDelete = () => deleteRow(activeGridKey);
+                pane.onSave = () => saveAll();
+                pane.onExcel = () => {
+                    const grid = activeGridKey === 'DETAIL' ? detailGrid : masterGrid;
+                    if (grid) grid.download('xlsx', 'W_SZX0YM_' + activeGridKey + '.xlsx', { sheetName: activeGridKey });
+                };
+                pane.onRefresh = () => loadMasterList();
+            }
+
+            async function init() {
+                buildGrids();
+                bindDetailNav();
+                bindToolbar();
+
+                if (typeof window.initAamsSplitters === 'function') {
+                    window.initAamsSplitters(pane);
+                }
+
+                await loadMasterList();
+            }
+
+            init();
+        })();
+    </script>
+</div>
+</html>

@@ -1,0 +1,1923 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<div class="view-container layout-split ja990h-container layout-mobile-stack-container" th:fragment="ja990hView">
+
+    <style>
+        .ja990h-container .ja990h-tabs-bar {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            padding: 6px 10px 0 10px;
+            background: #f8fafc;
+            border-bottom: 1px solid #cbd5e1;
+            flex-shrink: 0;
+        }
+        .ja990h-container .ja990h-tab-btn {
+            padding: 6px 16px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #475569;
+            background: #e2e8f0;
+            border: 1px solid #cbd5e1;
+            border-bottom: none;
+            border-radius: 6px 6px 0 0;
+            cursor: pointer;
+        }
+        .ja990h-container .ja990h-tab-btn.active {
+            background: #ffffff;
+            color: #1d4ed8;
+            position: relative;
+            top: 1px;
+            padding-bottom: 7px;
+        }
+        .ja990h-container .ja990h-tab-panel {
+            display: none;
+            flex: 1 1 0%;
+            height: 0;
+            min-height: 0;
+            overflow: hidden;
+        }
+        .ja990h-container .ja990h-tab-panel.active {
+            display: flex;
+            flex-direction: column;
+        }
+        .ja990h-container .danga-box {
+            padding: 8px 10px;
+            font-size: 12px;
+            overflow: auto;
+            height: 100%;
+            box-sizing: border-box;
+        }
+        .ja990h-container .danga-inputs {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(110px, 1fr));
+            gap: 6px 10px;
+            margin-bottom: 8px;
+        }
+        .ja990h-container .danga-field {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .ja990h-container .danga-field label {
+            font-size: 11px;
+            color: #475569;
+            font-weight: 600;
+        }
+        .ja990h-container .danga-field input {
+            width: 100%;
+            text-align: right;
+        }
+        .ja990h-container .danga-field input.danga-date-in {
+            text-align: center;
+        }
+        .ja990h-container .danga-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        .ja990h-container .danga-table th,
+        .ja990h-container .danga-table td {
+            border: 1px solid #cbd5e1;
+            padding: 4px 6px;
+        }
+        .ja990h-container .danga-table th {
+            background: #f1f5f9;
+            color: #334155;
+            text-align: center;
+            font-weight: 600;
+        }
+        .ja990h-container .danga-table td.num { text-align: right; }
+        .ja990h-container .danga-table td.ctr { text-align: center; }
+    </style>
+
+    <!-- Row 1: Top Action Toolbar -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- Row 2: Filter Bar (채권속성 + 말일점검 + API종목생성) -->
+    <div class="filter-bar">
+        <div class="filter-left">
+            <div class="filter-item">
+                <label for="filterDddw">채권속성</label>
+                <select id="filterDddw" name="bondAttr" class="filter-select" style="min-width: 150px;"></select>
+            </div>
+            <button type="button" class="t-btn btn-action" id="btnCheckMonthEnd"
+                    title="발행일 일자 > 27 또는 발행일과 상환일 일자가 다른 종목을 필터링합니다." disabled>
+                <i class="fa-solid fa-filter"></i> 말일점검
+            </button>
+            <button type="button" class="t-btn btn-action" id="btnCreateApiBond"
+                    style="background-color: #0f766e; color: #fff; border-color: #0d9488;"
+                    title="선택된 종목의 API 자료로 종목정보를 생성합니다.">
+                <i class="fa-solid fa-cloud-arrow-down"></i> API종목생성
+            </button>
+        </div>
+    </div>
+
+    <!-- Tab Headers -->
+    <div class="ja990h-tabs-bar" role="tablist">
+        <button type="button" class="ja990h-tab-btn active" data-tab="T1" role="tab" aria-selected="true">채권종목</button>
+        <button type="button" class="ja990h-tab-btn" data-tab="T2" role="tab" aria-selected="false">채권종류</button>
+    </div>
+
+    <!-- Tab 1: 채권종목 (u_ja990h_t1) -->
+    <div class="ja990h-tab-panel active" id="ja990hTabT1" data-tab-panel="T1">
+        <div class="layout-split-h split-body" data-split-key="W_JA990H_MAIN" data-default-ratio="58:42">
+            <!-- Left: Master Bond Grid (d_ja990h_t1a) -->
+            <div class="pane-left master-section">
+                <div class="pane-header">
+                    <span><i class="fa-solid fa-file-invoice-dollar"></i> ■ 채권종목 목록</span>
+                </div>
+                <div class="pane-body">
+                    <div id="bond-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+                </div>
+            </div>
+
+            <!-- Right: Upper Period Grid (d_scj0ig) + Lower Danga Simulation (d_danga) -->
+            <div class="pane-right">
+                <div class="layout-split-v split-body" data-split-key="W_JA990H_RIGHT" data-default-ratio="62:38">
+                    <div class="pane-top detail-section">
+                        <div class="pane-header" style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <span><i class="fa-solid fa-list-ol"></i> ■ <span id="period-title">이자구간</span></span>
+                                <button type="button" class="t-btn btn-action" id="btnGenerateInterest"
+                                        style="background-color: #2563eb; color: #fff; border-color: #1d4ed8; height: 22px; padding: 0 8px; font-size: 11px;">
+                                    <i class="fa-solid fa-calculator"></i> 구간이자생성
+                                </button>
+                            </div>
+                            <div th:replace="~{fragments/grid/detail_nav :: detailNav(targetGrid='#period-grid', fileName='채권_이자구간', buttons='1111111111')}"></div>
+                        </div>
+                        <div class="pane-body">
+                            <div id="period-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+                        </div>
+                    </div>
+
+                    <div class="pane-bottom danga-section">
+                        <div class="pane-header">
+                            <span><i class="fa-solid fa-scale-balanced"></i> ■ 채권 단가/유효이자율 시뮬레이션</span>
+                        </div>
+                        <div class="pane-body">
+                            <div class="danga-box">
+                                <div class="danga-inputs">
+                                    <div class="danga-field">
+                                        <label for="dangaAekm">매입액면</label>
+                                        <input type="text" id="dangaAekm" class="filter-input" value="100,000,000" autocomplete="off">
+                                    </div>
+                                    <div class="danga-field">
+                                        <label for="dangaPrice">매입단가</label>
+                                        <input type="text" id="dangaPrice" class="filter-input" value="10,000" autocomplete="off">
+                                    </div>
+                                    <div class="danga-field">
+                                        <label for="dangaAek">매입금액</label>
+                                        <input type="text" id="dangaAek" class="filter-input" value="100,000,000" autocomplete="off">
+                                    </div>
+                                    <div class="danga-field">
+                                        <label for="dangaYmd">기준일자(D0)</label>
+                                        <input type="text" id="dangaYmd" class="filter-input danga-date-in" autocomplete="off">
+                                    </div>
+                                </div>
+                                <table class="danga-table">
+                                    <thead>
+                                        <tr>
+                                            <th>구분</th>
+                                            <th>기준일자</th>
+                                            <th>단가</th>
+                                            <th>유효이자율</th>
+                                            <th>상환손익</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr>
+                                            <td class="ctr">D0</td>
+                                            <td class="ctr" id="valD0">-</td>
+                                            <td class="num" id="valDanga0">-</td>
+                                            <td class="num" id="valYuhyo0">-</td>
+                                            <td class="num" id="valSsonik0">-</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="ctr">D+1</td>
+                                            <td class="ctr" id="valD1">-</td>
+                                            <td class="num" id="valDanga1">-</td>
+                                            <td class="num" id="valYuhyo1">-</td>
+                                            <td class="num" id="valSsonik1">-</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="ctr">D+2</td>
+                                            <td class="ctr" id="valD2">-</td>
+                                            <td class="num" id="valDanga2">-</td>
+                                            <td class="num" id="valYuhyo2">-</td>
+                                            <td class="num" id="valSsonik2">-</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tab 2: 채권종류 (u_ja990h_t2 / d_ja990h_t2) -->
+    <div class="ja990h-tab-panel" id="ja990hTabT2" data-tab-panel="T2">
+        <div class="layout-split-v split-body">
+            <div class="pane-top master-section" style="flex: 1 1 0%; max-height: none;">
+                <div class="pane-header">
+                    <span><i class="fa-solid fa-tags"></i> ■ 채권종류 관리</span>
+                </div>
+                <div class="pane-body">
+                    <div id="bond-type-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script th:inline="javascript">
+        (function() {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+            if (!pane) return;
+
+            const q = (sel) => pane.querySelector(sel);
+
+            const INITIAL_YMD = /*[[${initialYmd}]]*/ "";
+            const INITIAL_BOND_ATTR = /*[[${bondAttr}]]*/ "1";
+
+            let activeTab = "T1";
+            let gridBond = null;
+            let gridPeriod = null;
+            let gridBondType = null;
+            let bondTypeBuilt = false;
+            let pendingBondTypeRows = null;
+
+            let selectedBondData = null;
+            let lastLoadedBondKey = null;
+            let deletedBondList = [];
+            let deletedPeriodList = [];
+            let deletedBondTypeList = [];
+            let isMonthEndFiltered = false;
+            let isInitialized = false;
+
+            const dddwOptionsMap = {
+                bond_attr: [],
+                bond_cd: [],
+                ija_jigub_gb: [],
+                budo_gb: [],
+                chg_frn_gb: [],
+                danbok_gb: [],
+                halin_gb: [],
+                sangj_gb: [],
+                sunhu_gb: [],
+                bunhal_gb: [],
+                ydong_gb: [],
+                mojib_gb: [],
+                sanghw_ija_gb1: [],
+                sanghw_ija_gb2: [],
+                sanghw_aekm_gb1: [],
+                sanghw_aekm_gb2: [],
+                com_ija_gb: []
+            };
+
+            const IJA_GB_LIST = [
+                { value: "B", label: "일반" },
+                { value: "I", label: "할인" },
+                { value: "J", label: "할증" },
+                { value: "M", label: "만기보장" }
+            ];
+
+            const BALH_GA_LIST = [
+                { value: 10000, label: "만원" },
+                { value: 100000, label: "십만원" },
+                { value: 1000000, label: "백만원" },
+                { value: 10000000, label: "천만원" },
+                { value: 9, label: "9액면" }
+            ];
+
+            const SUN_TAX_LIST = [
+                { value: "Y", label: "납부" },
+                { value: "N", label: "미납부" }
+            ];
+
+            const HOLI_IJA_LIST = [
+                { value: "B", label: "선수령" },
+                { value: "A", label: "후수령" },
+                { value: "S", label: "상환수령" }
+            ];
+
+            function formatDateDisplay(val) {
+                if (!val) return "";
+                const str = String(val).trim();
+                if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+                    return str.substring(0, 10).replace(/-/g, ".");
+                }
+                if (/^\d{8}$/.test(str)) {
+                    return str.substring(0, 4) + "." + str.substring(4, 6) + "." + str.substring(6, 8);
+                }
+                return str;
+            }
+
+            function normalizeIsoDate(val) {
+                if (!val) return null;
+                const str = String(val).trim().replace(/\./g, "-");
+                if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+                    return str.substring(0, 10);
+                }
+                if (/^\d{8}$/.test(str)) {
+                    return str.substring(0, 4) + "-" + str.substring(4, 6) + "-" + str.substring(6, 8);
+                }
+                return null;
+            }
+
+            function parseDateObj(val) {
+                const iso = normalizeIsoDate(val);
+                if (!iso) return null;
+                const parts = iso.split("-");
+                return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+            }
+
+            function formatIsoFromDate(d) {
+                if (!(d instanceof Date) || isNaN(d.getTime())) return null;
+                const pad = n => String(n).padStart(2, "0");
+                return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+            }
+
+            function calcDaysBetween(d1Val, d2Val) {
+                const d1 = parseDateObj(d1Val);
+                const d2 = parseDateObj(d2Val);
+                if (!d1 || !d2) return null;
+                return Math.round((d2.getTime() - d1.getTime()) / 86400000);
+            }
+
+            function addMonthsIso(dateVal, months) {
+                const d = parseDateObj(dateVal);
+                if (!d) return null;
+                const targetMonth = d.getMonth() + months;
+                const day = d.getDate();
+                const res = new Date(d.getFullYear(), targetMonth, 1);
+                const lastDay = new Date(res.getFullYear(), res.getMonth() + 1, 0).getDate();
+                res.setDate(Math.min(day, lastDay));
+                return formatIsoFromDate(res);
+            }
+
+            function formatMoneyVal(val, decimals) {
+                if (val == null || val === "" || isNaN(val)) return "";
+                const opts = decimals != null
+                    ? { minimumFractionDigits: decimals, maximumFractionDigits: decimals }
+                    : { maximumFractionDigits: 0 };
+                return Number(val).toLocaleString("ko-KR", opts);
+            }
+
+            function formatRate4(val) {
+                if (val == null || val === "" || isNaN(val)) return "";
+                return Number(val).toFixed(4);
+            }
+
+            function parseNumericInput(str) {
+                if (str == null) return 0;
+                const cleaned = String(str).replace(/,/g, "").trim();
+                const num = Number(cleaned);
+                return isNaN(num) ? 0 : num;
+            }
+
+            function extractDddwCode(it) {
+                if (!it) return "";
+                const v = it.code != null ? it.code : (it.SEBU_CD != null ? it.SEBU_CD : it.cd);
+                return v != null ? String(v).trim() : "";
+            }
+
+            function extractDddwName(it, fallbackCode) {
+                if (!it) return fallbackCode || "";
+                const v = it.name != null ? it.name : (it.SEBU_CD_NM != null ? it.SEBU_CD_NM : it.dscr);
+                return v != null ? String(v).trim() : (fallbackCode || "");
+            }
+
+            function getDddwLabel(key, code) {
+                if (code == null || code === "") return "";
+                const list = dddwOptionsMap[key] || [];
+                const strCode = String(code).trim();
+                const found = list.find(it => extractDddwCode(it) === strCode);
+                return found ? extractDddwName(found, strCode) : strCode;
+            }
+
+            function toEditorValues(key) {
+                const list = dddwOptionsMap[key] || [];
+                return list.map(it => {
+                    const code = extractDddwCode(it);
+                    const name = extractDddwName(it, code);
+                    return { value: code, label: name, code: code, name: name };
+                });
+            }
+
+            function get2ColFormatter(codeTitle, nameTitle) {
+                if (typeof window.f_dddwctl === "function" && typeof window.f_dddwctl.get2ColItemFormatter === "function") {
+                    return window.f_dddwctl.get2ColItemFormatter(codeTitle, nameTitle);
+                }
+                return undefined;
+            }
+
+            function get1ColFormatter(nameTitle) {
+                if (typeof window.f_dddwctl === "function" && typeof window.f_dddwctl.get1ColItemFormatter === "function") {
+                    return window.f_dddwctl.get1ColItemFormatter(nameTitle);
+                }
+                return undefined;
+            }
+
+            function buildDddwEditorParams(key, codeTitle, nameTitle) {
+                return {
+                    valuesLookup: () => toEditorValues(key),
+                    autocomplete: false,
+                    listOnEmpty: true,
+                    itemFormatter: get2ColFormatter(codeTitle, nameTitle)
+                };
+            }
+
+            function buildStaticListEditorParams(values, nameTitle) {
+                return {
+                    values: values,
+                    autocomplete: false,
+                    listOnEmpty: true,
+                    itemFormatter: get1ColFormatter(nameTitle)
+                };
+            }
+
+            function getSelectedBondAttr() {
+                const el = q("#filterDddw");
+                return el && el.value ? el.value : (INITIAL_BOND_ATTR || "1");
+            }
+
+            function loadBondTypeDddw(bondAttr) {
+                const attr = bondAttr || getSelectedBondAttr();
+                return fetch(`/api/codemanagement/ja990h/bond-type-dddw?bondAttr=${encodeURIComponent(attr)}`)
+                    .then(res => res.json())
+                    .then(data => {
+                        dddwOptionsMap.bond_cd = Array.isArray(data) ? data : [];
+                        if (gridBond) gridBond.redraw(true);
+                    })
+                    .catch(err => console.error("[W_JA990H] bond-type-dddw error:", err));
+            }
+
+            function ue_dddw_retrieve(corpGr) {
+                const targetCorpGr = corpGr || (typeof resolveCorpGr === "function" ? resolveCorpGr(pane) : "");
+                if (!targetCorpGr) return Promise.resolve();
+                if (typeof window.f_dddwctl !== "function" || typeof window.f_dddwctl.retrieveMultiple !== "function") {
+                    return Promise.resolve();
+                }
+
+                return window.f_dddwctl.retrieveMultiple({
+                    bond_attr: ["dddw | bond_attr", targetCorpGr, "", 1, ""],
+                    ija_jigub_gb: ["ija_jigub_gb", targetCorpGr, "", 1, ""],
+                    budo_gb: ["budo_gb", targetCorpGr, "", 1, ""],
+                    chg_frn_gb: ["chg_frn_gb", targetCorpGr, "", 1, ""],
+                    danbok_gb: ["danbok_gb", targetCorpGr, "", 1, ""],
+                    halin_gb: ["halin_gb", targetCorpGr, "", 1, ""],
+                    sangj_gb: ["sangj_gb", targetCorpGr, "", 1, ""],
+                    sunhu_gb: ["sunhu_gb", targetCorpGr, "", 1, ""],
+                    bunhal_gb: ["bunhal_gb", targetCorpGr, "", 1, ""],
+                    ydong_gb: ["ydong_gb", targetCorpGr, "", 1, ""],
+                    mojib_gb: ["mojib_gb", targetCorpGr, "", 1, ""],
+                    sanghw_ija_gb1: ["sanghw_ija_gb1", targetCorpGr, "", 1, ""],
+                    sanghw_ija_gb2: ["sanghw_ija_gb2", targetCorpGr, "", 1, ""],
+                    sanghw_aekm_gb1: ["sanghw_aekm_gb1", targetCorpGr, "", 1, ""],
+                    sanghw_aekm_gb2: ["sanghw_aekm_gb2", targetCorpGr, "", 1, ""],
+                    com_ija_gb: ["com_ija_gb", targetCorpGr, "", 1, ""]
+                }).then(results => {
+                    Object.keys(results || {}).forEach(k => {
+                        dddwOptionsMap[k] = results[k] || [];
+                    });
+
+                    const selectEl = q("#filterDddw");
+                    if (selectEl) {
+                        const desired = selectEl.value || INITIAL_BOND_ATTR || "1";
+                        window.f_dddwctl(selectEl, "dddw | bond_attr", targetCorpGr, "", 1, "", {
+                            codeTitle: "코드",
+                            nameTitle: "채권속성명",
+                            defaultVal: desired,
+                            preloadedData: dddwOptionsMap.bond_attr
+                        });
+                    }
+                    return loadBondTypeDddw(getSelectedBondAttr());
+                }).catch(err => {
+                    console.error("[W_JA990H] ue_dddw_retrieve error:", err);
+                });
+            }
+
+            function calcIjaYySu(balhYmdVal, sanghwYmdVal) {
+                const b = parseDateObj(balhYmdVal);
+                const s = parseDateObj(sanghwYmdVal);
+                if (!b || !s) return 1;
+                let yy = s.getFullYear() - b.getFullYear();
+                if (s.getMonth() > b.getMonth()) {
+                    yy++;
+                } else if (s.getMonth() === b.getMonth() && s.getDate() > b.getDate()) {
+                    yy++;
+                }
+                return Math.max(yy, 1);
+            }
+
+            function recalcTotIjaHoicha(data) {
+                const yySu = Number(data.ijaYySu || 0);
+                const hoisu = Number(data.yyIjaHoisu || 0);
+                const gb = String(data.ijaJigubGb || "");
+                const tot = (gb === "4" && hoisu === 0) ? 1 : yySu * hoisu;
+                if (tot >= 1) {
+                    data.totIjaHoicha = (gb > "3") ? tot : 1;
+                }
+            }
+
+            function handleKapCodeChange(row, asCjCd) {
+                if (!asCjCd || !String(asCjCd).trim()) {
+                    if (typeof showToast === "function") showToast("장부가 평가 종목으로 처리됩니다.", "info");
+                    return;
+                }
+                const code = String(asCjCd).trim();
+                fetch(`/api/codemanagement/ja990h/kap?asCjCd=${encodeURIComponent(code)}`)
+                    .then(res => {
+                        if (!res.ok) throw new Error("NOT_FOUND");
+                        return res.json();
+                    })
+                    .then(kap => {
+                        const patch = {
+                            jmCd: code,
+                            cjFnm: kap.cjNm || "",
+                            cjNm: kap.cjNm || "",
+                            cjEnm: kap.cjEnm || "",
+                            balhAek: kap.balhAek,
+                            balhYmd: normalizeIsoDate(kap.balhIl),
+                            medoYmd: (!kap.medoIl || Number(kap.medoIl) === 0) ? normalizeIsoDate(kap.balhIl) : normalizeIsoDate(kap.medoIl),
+                            sanghwYmd: normalizeIsoDate(kap.sanghwIl),
+                            sunhuGb: kap.sunhuGb || "2",
+                            comPyomIyul: kap.pyomPer,
+                            pyomIyul: kap.pyomPer != null ? Number(kap.pyomPer) / 100 : null,
+                            bojngCd: kap.bojngCo || "",
+                            balhCo: kap.balhCo || "",
+                            sanghwIjaGb1: kap.sanghwIjaGb1 || "",
+                            sanghwIjaGb2: kap.sanghwIjaGb2 || "",
+                            sanghwAekmGb1: kap.sanghwAekmGb1 || "",
+                            sanghwAekmGb2: kap.sanghwAekmGb2 || "",
+                            sigaYn: "Y"
+                        };
+
+                        const attrChar = code.charAt(2);
+                        patch.bondAttr = (attrChar === "C") ? "1" : attrChar;
+                        if (attrChar === "1" || attrChar === "3") {
+                            patch.bondCd = code.substring(3, 6);
+                            patch.balhSeq = code.substring(6, 8);
+                            patch.ijaJigubGb = (patch.bondCd === "101") ? "0" : code.charAt(8);
+                        } else if (attrChar === "2") {
+                            patch.jachCd = code.substring(3, 6);
+                            patch.balhSeq = code.substring(6, 8);
+                            patch.bondCd = code.charAt(8);
+                        } else if (attrChar === "6") {
+                            patch.balhCo = code.substring(3, 6);
+                            patch.balhSeq = code.substring(6, 8);
+                            patch.balhGa = 10000;
+                        }
+
+                        if (kap.ijaCalMm && Number(kap.ijaCalMm) > 0) {
+                            patch.yyIjaHoisu = Math.round(12 / Number(kap.ijaCalMm));
+                        }
+                        if (patch.balhYmd && patch.sanghwYmd) {
+                            patch.ijaYySu = calcIjaYySu(patch.balhYmd, patch.sanghwYmd);
+                        }
+                        recalcTotIjaHoicha(patch);
+
+                        row.update(patch);
+                    })
+                    .catch(() => {
+                        if (typeof showToast === "function") {
+                            showToast(`한국채권평가 종목자료가 없습니다. (${code})`, "warning");
+                        }
+                    });
+            }
+
+            function initBondGrid() {
+                const container = q("#bond-grid");
+                if (!container) return;
+
+                gridBond = new Tabulator(container, {
+                    layout: "fitDataFill",
+                    height: "100%",
+                    selectableRows: 1,
+                    editTriggerEvent: "click",
+                    placeholder: "<span>조회 버튼을 눌러 채권종목 목록을 조회하세요.</span>",
+                    columnDefaults: { vertAlign: "middle", headerSortTristate: true },
+                    rowFormatter: function(row) {
+                        const data = row.getData();
+                        if (data && data.isNew === true) {
+                            row.getElement().classList.add("aams-new-row");
+                        } else {
+                            row.getElement().classList.remove("aams-new-row");
+                        }
+                    },
+                    columns: [
+                        { title: "No.", headerSort: false, formatter: "rownum", hozAlign: "center", width: 48, resizable: false, frozen: true },
+                        {
+                            title: "KAP종목코드",
+                            field: "asCjCd",
+                            hozAlign: "center",
+                            width: 115,
+                            frozen: true,
+                            editor: "input",
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "종목코드",
+                            headerCssClass: "col-hdr-blue",
+                            field: "jmCd",
+                            hozAlign: "center",
+                            width: 120,
+                            frozen: true,
+                            editor: "input",
+                            cellClick: window.aamsCellEdit,
+                            editable: cell => Boolean(cell.getRow().getData().isNew)
+                        },
+                        {
+                            title: "종목명",
+                            field: "cjFnm",
+                            hozAlign: "left",
+                            width: 210,
+                            editor: "input",
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "발행<br>기관",
+                            field: "balhCo",
+                            hozAlign: "center",
+                            width: 70
+                        },
+                        {
+                            title: "발행기관명",
+                            field: "xxBalhCo",
+                            hozAlign: "left",
+                            width: 165,
+                            formatter: function(cell) {
+                                const val = cell.getValue() || "";
+                                return `<div style="display:flex;align-items:center;justify-content:space-between;gap:4px;"><span>${val}</span><button type="button" class="btn-grid-addon btn-search btn-balh-co-search" style="padding:1px 4px;font-size:10px;"><i class="fa-solid fa-magnifying-glass"></i></button></div>`;
+                            },
+                            cellClick: function(e, cell) {
+                                const btn = e.target.closest(".btn-balh-co-search");
+                                if (!btn) return;
+                                e.stopPropagation();
+                                if (typeof openDynamicCodeSearch === "function") {
+                                    const corpGr = typeof resolveCorpGr === "function" ? resolveCorpGr(pane) : "";
+                                    const attr = getSelectedBondAttr();
+                                    const extraWhere = attr === "3" ? "length(balh_co)=3" : "length(balh_co)=5";
+                                    openDynamicCodeSearch({
+                                        corpGr: corpGr,
+                                        columnNm: "balh_co",
+                                        seq: 1,
+                                        extraWhere: extraWhere,
+                                        onSelect: function(selected) {
+                                            if (!selected) return;
+                                            const row = cell.getRow();
+                                            const d = row.getData();
+                                            const patch = {
+                                                balhCo: selected.code || "",
+                                                xxBalhCo: selected.name || ""
+                                            };
+                                            if (attr === "6") {
+                                                patch.cjNm = selected.name || "";
+                                                patch.cjFnm = selected.name || "";
+                                            }
+                                            if (!d.isNew) {
+                                                patch.isUpdated = true;
+                                                patch.rowStatus = "U";
+                                            }
+                                            row.update(patch);
+                                        }
+                                    });
+                                }
+                            }
+                        },
+                        {
+                            title: "채권종류",
+                            field: "bondCd",
+                            hozAlign: "left",
+                            width: 115,
+                            formatter: cell => getDddwLabel("bond_cd", cell.getValue()),
+                            editor: "list",
+                            editorParams: buildDddwEditorParams("bond_cd", "코드", "채권종류명"),
+                            cellClick: window.aamsCellEdit,
+                            editable: cell => Boolean(cell.getRow().getData().isNew)
+                        },
+                        {
+                            title: "발행<br>단위",
+                            field: "balhGa",
+                            hozAlign: "center",
+                            width: 80,
+                            formatter: cell => {
+                                const f = BALH_GA_LIST.find(x => String(x.value) === String(cell.getValue()));
+                                return f ? f.label : (cell.getValue() || "");
+                            },
+                            editor: "list",
+                            editorParams: buildStaticListEditorParams(BALH_GA_LIST, "발행단위"),
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "발행일",
+                            field: "balhYmd",
+                            hozAlign: "center",
+                            width: 95,
+                            formatter: cell => formatDateDisplay(cell.getValue()),
+                            editor: window.aamsDateEditor,
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "부도일",
+                            headerCssClass: "col-hdr-red",
+                            field: "budoYmd",
+                            hozAlign: "center",
+                            width: 95,
+                            formatter: cell => `<span class="cell-text-red">${formatDateDisplay(cell.getValue())}</span>`,
+                            editor: window.aamsDateEditor,
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "할인<br>구분",
+                            field: "halinGb",
+                            hozAlign: "center",
+                            width: 75,
+                            formatter: cell => getDddwLabel("halin_gb", cell.getValue()),
+                            editor: "list",
+                            editorParams: buildDddwEditorParams("halin_gb", "코드", "할인구분명"),
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "할인<br>이율(%)",
+                            field: "comHalinIyul",
+                            hozAlign: "right",
+                            width: 80,
+                            formatter: cell => formatRate4(cell.getValue()),
+                            editor: "number",
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "이자<br>구분",
+                            field: "ijaJigubGb",
+                            hozAlign: "center",
+                            width: 85,
+                            formatter: cell => getDddwLabel("ija_jigub_gb", cell.getValue()),
+                            editor: "list",
+                            editorParams: buildDddwEditorParams("ija_jigub_gb", "코드", "이자구분명"),
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "이자<br>연수",
+                            field: "ijaYySu",
+                            hozAlign: "center",
+                            width: 65,
+                            editor: "number",
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "전이자일",
+                            field: "bfIjaYmd",
+                            hozAlign: "center",
+                            width: 95,
+                            formatter: cell => formatDateDisplay(cell.getValue()),
+                            cellDblClick: function(e, cell) {
+                                copyPeriodDatesToBondRow(cell.getRow());
+                            }
+                        },
+                        {
+                            title: "후이자일",
+                            field: "afIjaYmd",
+                            hozAlign: "center",
+                            width: 95,
+                            formatter: cell => formatDateDisplay(cell.getValue()),
+                            cellDblClick: function(e, cell) {
+                                copyPeriodDatesToBondRow(cell.getRow());
+                            }
+                        },
+                        {
+                            title: "종목등록일",
+                            field: "jmCreDt",
+                            hozAlign: "center",
+                            width: 95,
+                            formatter: cell => formatDateDisplay(cell.getValue()),
+                            editor: window.aamsDateEditor,
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "매출일",
+                            field: "medoYmd",
+                            hozAlign: "center",
+                            width: 95,
+                            formatter: cell => formatDateDisplay(cell.getValue()),
+                            editor: window.aamsDateEditor,
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "현<br>구간",
+                            field: "nowGuganNo",
+                            hozAlign: "center",
+                            width: 55,
+                            editor: "number",
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "표면<br>이율(%)",
+                            field: "comPyomIyul",
+                            hozAlign: "right",
+                            width: 85,
+                            formatter: cell => formatRate4(cell.getValue()),
+                            editor: "number",
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "만기보장<br>수익률(%)",
+                            field: "comMangiIyul",
+                            hozAlign: "right",
+                            width: 90,
+                            formatter: cell => formatRate4(cell.getValue()),
+                            editor: "number",
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "상환일",
+                            headerCssClass: "col-hdr-blue",
+                            field: "sanghwYmd",
+                            hozAlign: "center",
+                            width: 95,
+                            formatter: cell => `<span class="cell-text-blue">${formatDateDisplay(cell.getValue())}</span>`,
+                            editor: window.aamsDateEditor,
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "상장<br>여부",
+                            field: "sangjGb",
+                            hozAlign: "center",
+                            width: 75,
+                            formatter: cell => getDddwLabel("sangj_gb", cell.getValue()),
+                            editor: "list",
+                            editorParams: buildDddwEditorParams("sangj_gb", "코드", "상장여부명"),
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "선후취",
+                            field: "sunhuGb",
+                            hozAlign: "center",
+                            width: 80,
+                            formatter: cell => getDddwLabel("sunhu_gb", cell.getValue()),
+                            editor: "list",
+                            editorParams: buildDddwEditorParams("sunhu_gb", "코드", "선후취명"),
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "선매출<br>이자일",
+                            field: "sunmeIjaYmd",
+                            hozAlign: "center",
+                            width: 95,
+                            formatter: cell => formatDateDisplay(cell.getValue()),
+                            editor: window.aamsDateEditor,
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        { title: "총이자<br>회차", field: "totIjaHoicha", hozAlign: "center", width: 65 },
+                        {
+                            title: "연<br>횟수",
+                            field: "yyIjaHoisu",
+                            hozAlign: "center",
+                            width: 60,
+                            editor: "number",
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "할증<br>이율(%)",
+                            field: "comHaljIyul",
+                            hozAlign: "right",
+                            width: 80,
+                            formatter: cell => formatRate4(cell.getValue()),
+                            editor: "number",
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "분할<br>구분",
+                            field: "bunhalGb",
+                            hozAlign: "center",
+                            width: 75,
+                            formatter: cell => getDddwLabel("bunhal_gb", cell.getValue()),
+                            editor: "list",
+                            editorParams: buildDddwEditorParams("bunhal_gb", "코드", "분할구분명"),
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "연동<br>구분",
+                            field: "ydongGb",
+                            hozAlign: "center",
+                            width: 75,
+                            formatter: cell => getDddwLabel("ydong_gb", cell.getValue()),
+                            editor: "list",
+                            editorParams: buildDddwEditorParams("ydong_gb", "코드", "연동구분명"),
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "선매출세<br>납부여부",
+                            field: "sunTaxNapbuGb",
+                            hozAlign: "center",
+                            width: 80,
+                            formatter: cell => {
+                                const f = SUN_TAX_LIST.find(x => x.value === cell.getValue());
+                                return f ? f.label : (cell.getValue() || "");
+                            },
+                            editor: "list",
+                            editorParams: buildStaticListEditorParams(SUN_TAX_LIST, "납부여부"),
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "이자수령<br>구분",
+                            field: "holiIjaSu",
+                            hozAlign: "center",
+                            width: 85,
+                            formatter: cell => {
+                                const f = HOLI_IJA_LIST.find(x => x.value === cell.getValue());
+                                return f ? f.label : (cell.getValue() || "");
+                            },
+                            editor: "list",
+                            editorParams: buildStaticListEditorParams(HOLI_IJA_LIST, "이자수령구분"),
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "모집<br>구분",
+                            field: "mojibGb",
+                            hozAlign: "center",
+                            width: 80,
+                            formatter: cell => getDddwLabel("mojib_gb", cell.getValue()),
+                            editor: "list",
+                            editorParams: buildDddwEditorParams("mojib_gb", "코드", "모집구분명"),
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        }
+                    ]
+                });
+
+                gridBond.on("rowClick", function(e, row) {
+                    const data = row.getData();
+                    if (!data) return;
+                    selectedBondData = data;
+                    gridBond.deselectRow();
+                    row.select();
+                    loadPeriodAndDanga(data);
+                });
+
+                gridBond.on("cellEdited", function(cell) {
+                    const field = cell.getField();
+                    const row = cell.getRow();
+                    const data = row.getData();
+                    if (!data) return;
+
+                    const patch = {};
+                    if (!data.isNew) {
+                        patch.isUpdated = true;
+                        patch.rowStatus = "U";
+                    }
+
+                    if (field === "asCjCd") {
+                        row.update(patch);
+                        handleKapCodeChange(row, cell.getValue());
+                        return;
+                    }
+                    if (field === "comPyomIyul") {
+                        patch.pyomIyul = Number(cell.getValue() || 0) / 100.0;
+                    } else if (field === "comHalinIyul") {
+                        patch.halinIyul = Number(cell.getValue() || 0) / 100.0;
+                    } else if (field === "comHaljIyul") {
+                        patch.haljIyul = Number(cell.getValue() || 0) / 100.0;
+                    } else if (field === "comMangiIyul") {
+                        patch.mangiIyul = Number(cell.getValue() || 0) / 100.0;
+                    } else if (field === "balhYmd") {
+                        const iso = normalizeIsoDate(cell.getValue());
+                        patch.balhYmd = iso;
+                        patch.medoYmd = iso;
+                        const merged = Object.assign({}, data, patch);
+                        patch.ijaYySu = calcIjaYySu(iso, merged.sanghwYmd);
+                        merged.ijaYySu = patch.ijaYySu;
+                        recalcTotIjaHoicha(merged);
+                        patch.totIjaHoicha = merged.totIjaHoicha;
+                    } else if (field === "sanghwYmd") {
+                        const iso = normalizeIsoDate(cell.getValue());
+                        patch.sanghwYmd = iso;
+                        const merged = Object.assign({}, data, patch);
+                        patch.ijaYySu = calcIjaYySu(merged.balhYmd, iso);
+                        merged.ijaYySu = patch.ijaYySu;
+                        recalcTotIjaHoicha(merged);
+                        patch.totIjaHoicha = merged.totIjaHoicha;
+                    } else if (field === "yyIjaHoisu" || field === "ijaJigubGb") {
+                        const merged = Object.assign({}, data, patch);
+                        recalcTotIjaHoicha(merged);
+                        patch.totIjaHoicha = merged.totIjaHoicha;
+                    }
+
+                    row.update(patch);
+                });
+            }
+
+            function copyPeriodDatesToBondRow(bondRow) {
+                if (!gridPeriod || !bondRow) return;
+                const selectedPeriods = gridPeriod.getSelectedRows();
+                const targetPeriod = (selectedPeriods && selectedPeriods.length > 0)
+                    ? selectedPeriods[0].getData()
+                    : (gridPeriod.getRows()[0] ? gridPeriod.getRows()[0].getData() : null);
+                if (!targetPeriod) return;
+
+                const bd = bondRow.getData();
+                const patch = {
+                    bfIjaYmd: targetPeriod.bfIjaYmd,
+                    afIjaYmd: targetPeriod.afIjaYmd
+                };
+                if (!bd.isNew) {
+                    patch.isUpdated = true;
+                    patch.rowStatus = "U";
+                }
+                bondRow.update(patch);
+            }
+
+            function recalcPeriodIlsuDoubleClick(row) {
+                if (!selectedBondData || !row) return;
+                const d = row.getData();
+                if (!d) return;
+                const pyomIyul = Number(selectedBondData.pyomIyul || 0);
+                const ilsu = Number(d.guganIlsu || 0);
+                row.update({
+                    guganIja: (pyomIyul / 365.0) * ilsu,
+                    isUpdated: d.isNew ? false : true,
+                    rowStatus: d.isNew ? "C" : "U"
+                });
+            }
+
+            function handlePeriodCellEdited(cell) {
+                const field = cell.getField();
+                const row = cell.getRow();
+                const data = row.getData();
+                if (!data || !gridPeriod) return;
+
+                const markUpdated = (obj) => {
+                    if (!obj.isNew) {
+                        obj.isUpdated = true;
+                        obj.rowStatus = "U";
+                    }
+                };
+
+                if (field === "bfIjaYmd") {
+                    const bfIso = normalizeIsoDate(cell.getValue());
+                    const days = calcDaysBetween(bfIso, data.afIjaYmd);
+                    const patch = { bfIjaYmd: bfIso };
+                    if (days != null) patch.guganIlsu = days;
+                    markUpdated(patch);
+                    row.update(patch);
+                    return;
+                }
+
+                if (field === "afIjaYmd") {
+                    const afIso = normalizeIsoDate(cell.getValue());
+                    const days = calcDaysBetween(data.bfIjaYmd, afIso);
+                    const patch = { afIjaYmd: afIso };
+                    if (days != null) patch.guganIlsu = days;
+                    markUpdated(patch);
+                    row.update(patch);
+
+                    const allRows = gridPeriod.getRows();
+                    const curIdx = allRows.indexOf(row);
+                    const hoisu = Number(selectedBondData ? (selectedBondData.yyIjaHoisu || 1) : 1) || 1;
+                    const stepMonths = Math.max(1, Math.round(12 / hoisu));
+                    const sanghwIso = normalizeIsoDate(selectedBondData ? selectedBondData.sanghwYmd : null);
+                    let ldt = afIso;
+
+                    for (let i = curIdx + 1; i < allRows.length && ldt; i++) {
+                        const nextRow = allRows[i];
+                        const nextData = nextRow.getData();
+                        if (!nextData) continue;
+
+                        const nextPatch = { bfIjaYmd: ldt };
+                        if (!nextData.isNew) {
+                            nextPatch.isUpdated = true;
+                            nextPatch.rowStatus = "U";
+                        }
+
+                        const nextAf = addMonthsIso(ldt, stepMonths);
+                        const fullDays = calcDaysBetween(ldt, nextAf);
+                        if (sanghwIso && nextAf && nextAf > sanghwIso) {
+                            nextPatch.afIjaYmd = sanghwIso;
+                            const realDays = calcDaysBetween(ldt, sanghwIso);
+                            if (realDays != null) nextPatch.guganIlsu = realDays;
+                            if (i > 0 && fullDays && realDays != null) {
+                                const prevData = allRows[i - 1].getData();
+                                if (prevData && prevData.guganIja != null) {
+                                    nextPatch.guganIja = (Number(prevData.guganIja) / fullDays) * realDays;
+                                }
+                            }
+                            nextRow.update(nextPatch);
+                            break;
+                        } else {
+                            nextPatch.afIjaYmd = nextAf;
+                            if (fullDays != null) nextPatch.guganIlsu = fullDays;
+                            nextRow.update(nextPatch);
+                            ldt = nextAf;
+                        }
+                    }
+                    return;
+                }
+
+                if (!data.isNew) {
+                    row.update({ isUpdated: true, rowStatus: "U" });
+                }
+            }
+
+            function initPeriodGrid() {
+                const container = q("#period-grid");
+                if (!container) return;
+
+                gridPeriod = new Tabulator(container, {
+                    layout: "fitDataFill",
+                    height: "100%",
+                    selectableRows: 1,
+                    editTriggerEvent: "click",
+                    placeholder: "<span>좌측 목록에서 채권종목을 선택하세요.</span>",
+                    columnDefaults: { vertAlign: "middle", headerSortTristate: true },
+                    rowFormatter: function(row) {
+                        const data = row.getData();
+                        if (data && data.isNew === true) {
+                            row.getElement().classList.add("aams-new-row");
+                        } else {
+                            row.getElement().classList.remove("aams-new-row");
+                        }
+                    },
+                    columns: [
+                        { title: "No.", headerSort: false, formatter: "rownum", hozAlign: "center", width: 42, resizable: false, frozen: true },
+                        {
+                            title: "구분",
+                            field: "ijaGb",
+                            hozAlign: "center",
+                            width: 75,
+                            formatter: cell => {
+                                const f = IJA_GB_LIST.find(x => x.value === cell.getValue());
+                                return f ? f.label : (cell.getValue() || "");
+                            },
+                            editor: "list",
+                            editorParams: buildStaticListEditorParams(IJA_GB_LIST, "구분"),
+                            cellClick: window.aamsCellEdit,
+                            editable: cell => Boolean(cell.getRow().getData().isNew)
+                        },
+                        {
+                            title: "구간",
+                            field: "guganNo",
+                            hozAlign: "center",
+                            width: 55,
+                            editor: "number",
+                            cellClick: window.aamsCellEdit,
+                            editable: cell => Boolean(cell.getRow().getData().isNew)
+                        },
+                        {
+                            title: "전이자일",
+                            field: "bfIjaYmd",
+                            hozAlign: "center",
+                            width: 95,
+                            formatter: cell => formatDateDisplay(cell.getValue()),
+                            editor: window.aamsDateEditor,
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "후이자일",
+                            headerCssClass: "col-hdr-blue",
+                            field: "afIjaYmd",
+                            hozAlign: "center",
+                            width: 95,
+                            formatter: cell => `<span class="cell-text-blue">${formatDateDisplay(cell.getValue())}</span>`,
+                            editor: window.aamsDateEditor,
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "이자<br>일수",
+                            field: "guganIlsu",
+                            hozAlign: "center",
+                            width: 60,
+                            headerDblClick: function() {
+                                if (!gridPeriod) return;
+                                gridPeriod.getRows().forEach(r => recalcPeriodIlsuDoubleClick(r));
+                            },
+                            cellDblClick: function(e, cell) {
+                                recalcPeriodIlsuDoubleClick(cell.getRow());
+                            }
+                        },
+                        {
+                            title: "단위이자액",
+                            field: "guganIja",
+                            hozAlign: "right",
+                            width: 115,
+                            editor: "number",
+                            editorParams: { step: 0.000001 },
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        { title: "표면이율", field: "guganIyul", hozAlign: "right", width: 80 },
+                        {
+                            title: "구간<br>계산",
+                            field: "comIjaGb",
+                            hozAlign: "center",
+                            width: 80,
+                            formatter: cell => getDddwLabel("com_ija_gb", cell.getValue()),
+                            editor: "list",
+                            editorParams: buildDddwEditorParams("com_ija_gb", "코드", "구간계산명"),
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "이자변경일",
+                            field: "chgIjaYmd",
+                            hozAlign: "center",
+                            width: 95,
+                            formatter: cell => formatDateDisplay(cell.getValue()),
+                            editor: window.aamsDateEditor,
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        { title: "변경전<br>이율", field: "bfGuganIyul", hozAlign: "right", width: 80 },
+                        { title: "변경전<br>단위이자액", field: "bfGuganIja", hozAlign: "right", width: 115 }
+                    ]
+                });
+
+                gridPeriod.on("cellEdited", handlePeriodCellEdited);
+
+                container.addEventListener("click", function(e) {
+                    const rowEl = e.target.closest(".tabulator-row");
+                    if (!rowEl || !gridPeriod) return;
+                    const row = gridPeriod.getRow(rowEl);
+                    if (row && (!row.isSelected || !row.isSelected())) {
+                        gridPeriod.deselectRow();
+                        row.select();
+                    }
+                }, true);
+            }
+
+            function initBondTypeGrid() {
+                const container = q("#bond-type-grid");
+                if (!container) return;
+
+                gridBondType = new Tabulator(container, {
+                    layout: "fitDataFill",
+                    height: "100%",
+                    selectableRows: 1,
+                    editTriggerEvent: "click",
+                    placeholder: "<span>조회 버튼을 눌러 채권종류를 조회하세요.</span>",
+                    columnDefaults: { vertAlign: "middle", headerSortTristate: true },
+                    rowFormatter: function(row) {
+                        const data = row.getData();
+                        if (data && data.isNew === true) {
+                            row.getElement().classList.add("aams-new-row");
+                        } else {
+                            row.getElement().classList.remove("aams-new-row");
+                        }
+                    },
+                    columns: [
+                        { title: "No.", headerSort: false, formatter: "rownum", hozAlign: "center", width: 55, resizable: false, frozen: true },
+                        {
+                            title: "적용No.",
+                            field: "bondSeq",
+                            hozAlign: "center",
+                            width: 95,
+                            editor: "input",
+                            cellClick: window.aamsCellEdit,
+                            editable: cell => Boolean(cell.getRow().getData().isNew)
+                        },
+                        {
+                            title: "채권종류코드",
+                            headerCssClass: "col-hdr-blue",
+                            field: "bondCd",
+                            hozAlign: "center",
+                            width: 140,
+                            editor: "input",
+                            cellClick: window.aamsCellEdit,
+                            editable: cell => Boolean(cell.getRow().getData().isNew)
+                        },
+                        {
+                            title: "채권종류코드전칭",
+                            field: "bondFnm",
+                            hozAlign: "left",
+                            width: 320,
+                            editor: "input",
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "채권종류코드약칭",
+                            field: "bondNm",
+                            hozAlign: "left",
+                            width: 240,
+                            editor: "input",
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "채권종류코드(시가평가용)",
+                            field: "jySuikCd",
+                            hozAlign: "center",
+                            width: 220,
+                            editor: "input",
+                            cellClick: window.aamsCellEdit,
+                            editable: () => getSelectedBondAttr() !== "6"
+                        }
+                    ]
+                });
+
+                gridBondType.on("tableBuilt", function() {
+                    bondTypeBuilt = true;
+                    if (pendingBondTypeRows !== null) {
+                        const rows = pendingBondTypeRows;
+                        pendingBondTypeRows = null;
+                        gridBondType.setData(rows);
+                    }
+                });
+
+                gridBondType.on("cellEdited", function(cell) {
+                    const row = cell.getRow();
+                    const d = row.getData();
+                    if (!d || d.isNew) return;
+                    row.update({ isUpdated: true, rowStatus: "U" });
+                });
+            }
+
+            function renderDangaResult(data) {
+                const d = data || {};
+                const setTxt = (id, v) => {
+                    const el = q("#" + id);
+                    if (el) el.textContent = v || "-";
+                };
+                setTxt("valD0", formatDateDisplay(d.d0));
+                setTxt("valDanga0", formatMoneyVal(d.danga, 2));
+                setTxt("valYuhyo0", d.yuhyoRt != null ? Number(d.yuhyoRt).toFixed(4) : "-");
+                setTxt("valSsonik0", formatMoneyVal(d.ssonik, 0));
+
+                setTxt("valD1", formatDateDisplay(d.d1));
+                setTxt("valDanga1", formatMoneyVal(d.danga1, 2));
+                setTxt("valYuhyo1", d.yuhyoRt1 != null ? Number(d.yuhyoRt1).toFixed(4) : "-");
+                setTxt("valSsonik1", formatMoneyVal(d.ssonik1, 0));
+
+                setTxt("valD2", formatDateDisplay(d.d2));
+                setTxt("valDanga2", formatMoneyVal(d.danga2, 2));
+                setTxt("valYuhyo2", d.yuhyoRt2 != null ? Number(d.yuhyoRt2).toFixed(4) : "-");
+                setTxt("valSsonik2", formatMoneyVal(d.ssonik2, 0));
+            }
+
+            function loadDangaSim(jmCd) {
+                if (!jmCd) {
+                    renderDangaResult(null);
+                    return;
+                }
+                const corpGr = typeof resolveCorpGr === "function" ? resolveCorpGr(pane) : "";
+                if (!corpGr) return;
+
+                const aekm = parseNumericInput(q("#dangaAekm") ? q("#dangaAekm").value : 100000000);
+                const sDanga = parseNumericInput(q("#dangaPrice") ? q("#dangaPrice").value : 10000);
+                const aek = parseNumericInput(q("#dangaAek") ? q("#dangaAek").value : 100000000);
+                const ymdRaw = q("#dangaYmd") ? q("#dangaYmd").value : INITIAL_YMD;
+                const ymd = normalizeIsoDate(ymdRaw) || INITIAL_YMD;
+
+                const params = new URLSearchParams({
+                    corpGr: corpGr,
+                    jmCd: jmCd,
+                    ymd: ymd,
+                    aekm: String(aekm || 100000000),
+                    danga: String(sDanga || 10000),
+                    aek: String(aek || 100000000)
+                });
+                fetch(`/api/codemanagement/ja990h/danga?${params.toString()}`)
+                    .then(res => res.json())
+                    .then(renderDangaResult)
+                    .catch(err => console.debug("[W_JA990H] danga error:", err));
+            }
+
+            function loadPeriodAndDanga(bondData, forceReload) {
+                if (!bondData || !bondData.jmCd) {
+                    if (gridPeriod) gridPeriod.setData([]);
+                    renderDangaResult(null);
+                    return;
+                }
+                const corpGr = typeof resolveCorpGr === "function" ? resolveCorpGr(pane) : "";
+                if (!corpGr) return;
+
+                const key = `${corpGr}|${bondData.jmCd}`;
+                if (!forceReload && lastLoadedBondKey === key) return;
+                lastLoadedBondKey = key;
+                deletedPeriodList = [];
+
+                const titleEl = q("#period-title");
+                if (titleEl) {
+                    titleEl.textContent = `이자구간 [${bondData.jmCd}${bondData.cjFnm ? " - " + bondData.cjFnm : ""}]`;
+                }
+
+                const params = new URLSearchParams({
+                    corpGr: corpGr,
+                    jmCd: bondData.jmCd
+                });
+                if (bondData.nowGuganNo != null) {
+                    params.set("nowNo", String(bondData.nowGuganNo));
+                }
+
+                fetch(`/api/codemanagement/ja990h/periods?${params.toString()}`)
+                    .then(res => res.json())
+                    .then(data => {
+                        if (gridPeriod) gridPeriod.setData(Array.isArray(data) ? data : []);
+                    })
+                    .catch(err => console.error("[W_JA990H] periods load error:", err));
+
+                loadDangaSim(bondData.jmCd);
+            }
+
+            function loadActiveTab() {
+                const corpGr = typeof resolveCorpGr === "function" ? resolveCorpGr(pane) : "";
+                if (!corpGr) {
+                    if (typeof showToast === "function") showToast("회사그룹 정보가 누락되었습니다.", "warning");
+                    return;
+                }
+                const bondAttr = getSelectedBondAttr();
+
+                if (activeTab === "T2") {
+                    if (!gridBondType) {
+                        initBondTypeGrid();
+                    }
+                    deletedBondTypeList = [];
+                    fetch(`/api/codemanagement/ja990h/bond-types?bondAttr=${encodeURIComponent(bondAttr)}`)
+                        .then(res => res.json())
+                        .then(data => {
+                            const rows = Array.isArray(data) ? data : [];
+                            if (gridBondType) {
+                                if (bondTypeBuilt) {
+                                    gridBondType.setData(rows);
+                                } else {
+                                    pendingBondTypeRows = rows;
+                                }
+                            }
+                            if (typeof window.ButtonRole !== "undefined" && typeof window.ButtonRole.setSearchState === "function") {
+                                window.ButtonRole.setSearchState(pane, true);
+                            }
+                        })
+                        .catch(err => {
+                            console.error("[W_JA990H] bond-types error:", err);
+                            if (typeof showToast === "function") showToast("채권종류 조회 중 오류가 발생했습니다.", "error");
+                        });
+                    return;
+                }
+
+                // T1: 채권종목 조회
+                selectedBondData = null;
+                lastLoadedBondKey = null;
+                deletedBondList = [];
+                deletedPeriodList = [];
+                isMonthEndFiltered = false;
+                if (gridPeriod) gridPeriod.setData([]);
+                renderDangaResult(null);
+
+                loadBondTypeDddw(bondAttr).then(() => {
+                    const params = new URLSearchParams({ corpGr: corpGr, bondAttr: bondAttr });
+                    fetch(`/api/codemanagement/ja990h/bonds?${params.toString()}`)
+                        .then(res => res.json())
+                        .then(data => {
+                            const rows = Array.isArray(data) ? data : [];
+                            if (gridBond) {
+                                gridBond.clearFilter();
+                                gridBond.setData(rows).then(() => {
+                                    const firstRow = gridBond.getRows()[0];
+                                    if (firstRow) {
+                                        firstRow.select();
+                                        selectedBondData = firstRow.getData();
+                                        loadPeriodAndDanga(selectedBondData);
+                                    }
+                                });
+                            }
+                            const btnCheck = q("#btnCheckMonthEnd");
+                            if (btnCheck) btnCheck.disabled = false;
+                            if (typeof window.ButtonRole !== "undefined" && typeof window.ButtonRole.setSearchState === "function") {
+                                window.ButtonRole.setSearchState(pane, true);
+                            }
+                        })
+                        .catch(err => {
+                            console.error("[W_JA990H] bonds load error:", err);
+                            if (typeof showToast === "function") showToast("채권종목 조회 중 오류가 발생했습니다.", "error");
+                        });
+                });
+            }
+
+            function handleInput() {
+                const corpGr = typeof resolveCorpGr === "function" ? resolveCorpGr(pane) : "";
+                const bondAttr = getSelectedBondAttr();
+
+                if (activeTab === "T2") {
+                    if (!gridBondType) return;
+                    gridBondType.addRow({
+                        bondAttr: bondAttr,
+                        bondSeq: "1",
+                        bondCd: "",
+                        bondFnm: "",
+                        bondNm: "",
+                        jySuikCd: "",
+                        isNew: true,
+                        rowStatus: "C"
+                    }, true);
+                    return;
+                }
+
+                if (!gridBond) return;
+                let defaultBondCd = "4";
+                let defaultBalhCo = "";
+                if (bondAttr === "1") defaultBondCd = "015";
+                else if (bondAttr === "2") defaultBondCd = "4";
+                else if (bondAttr === "3") {
+                    defaultBondCd = "101";
+                    defaultBalhCo = "101";
+                }
+
+                gridBond.addRow({
+                    corpGr: corpGr,
+                    bondAttr: bondAttr,
+                    bondCd: defaultBondCd,
+                    balhCo: defaultBalhCo,
+                    balhGa: 10000,
+                    balhYmd: INITIAL_YMD,
+                    jmCreDt: INITIAL_YMD,
+                    medoYmd: INITIAL_YMD,
+                    halinGb: "2",
+                    sangjGb: "A",
+                    sunhuGb: "2",
+                    yyIjaHoisu: 12,
+                    bunhalGb: "2",
+                    ydongGb: "2",
+                    ijaJigubGb: "1",
+                    holiIjaSu: "A",
+                    mojibGb: "1",
+                    sunTaxNapbuGb: "N",
+                    isNew: true,
+                    rowStatus: "C"
+                }, true);
+            }
+
+            function handleCopy() {
+                const targetGrid = activeTab === "T2" ? gridBondType : gridBond;
+                if (!targetGrid) return;
+                const selected = targetGrid.getSelectedRows();
+                if (!selected || selected.length === 0) {
+                    if (typeof showToast === "function") showToast("복사할 행을 선택하세요.", "warning");
+                    return;
+                }
+                const src = Object.assign({}, selected[0].getData(), {
+                    isNew: true,
+                    isUpdated: false,
+                    isDeleted: false,
+                    rowStatus: "C"
+                });
+                if (activeTab === "T1") {
+                    src.jmCd = "";
+                }
+                targetGrid.addRow(src, true);
+            }
+
+            function handleDelete() {
+                const targetGrid = activeTab === "T2" ? gridBondType : gridBond;
+                if (!targetGrid) return;
+                const selected = targetGrid.getSelectedRows();
+                if (!selected || selected.length === 0) {
+                    if (typeof showToast === "function") showToast("삭제할 행을 선택하세요.", "warning");
+                    return;
+                }
+                selected.forEach(row => {
+                    const d = row.getData();
+                    if (d && !d.isNew) {
+                        const delObj = Object.assign({}, d, { isDeleted: true, rowStatus: "D" });
+                        if (activeTab === "T2") deletedBondTypeList.push(delObj);
+                        else deletedBondList.push(delObj);
+                    }
+                    row.delete();
+                });
+            }
+
+            function handleSave() {
+                const corpGr = typeof resolveCorpGr === "function" ? resolveCorpGr(pane) : "";
+                if (!corpGr) {
+                    if (typeof showToast === "function") showToast("회사그룹 정보가 누락되었습니다.", "warning");
+                    return;
+                }
+
+                let payload = { corpGr: corpGr, tabType: activeTab };
+                if (activeTab === "T2") {
+                    const rows = gridBondType ? gridBondType.getData() : [];
+                    const changed = rows.filter(r => r && (r.isNew || r.isUpdated || r.rowStatus === "C" || r.rowStatus === "U"));
+                    const all = [...deletedBondTypeList, ...changed];
+                    if (all.length === 0) {
+                        if (typeof showToast === "function") showToast("변경된 내역이 없습니다.", "info");
+                        return;
+                    }
+                    payload.bondTypeList = all;
+                } else {
+                    const bondRows = gridBond ? gridBond.getData() : [];
+                    const bondChanged = bondRows.filter(r => r && (r.isNew || r.isUpdated || r.rowStatus === "C" || r.rowStatus === "U"));
+                    const bondAll = [...deletedBondList, ...bondChanged];
+
+                    const periodRows = gridPeriod ? gridPeriod.getData() : [];
+                    const periodChanged = periodRows.filter(r => r && (r.isNew || r.isUpdated || r.rowStatus === "C" || r.rowStatus === "U"));
+                    const periodAll = [...deletedPeriodList, ...periodChanged];
+
+                    if (bondAll.length === 0 && periodAll.length === 0) {
+                        if (typeof showToast === "function") showToast("변경된 내역이 없습니다.", "info");
+                        return;
+                    }
+                    payload.bondList = bondAll;
+                    payload.periodList = periodAll;
+                }
+
+                fetch("/api/codemanagement/ja990h/save", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload)
+                })
+                    .then(res => res.json())
+                    .then(resData => {
+                        if (resData && resData.success) {
+                            if (typeof showToast === "function") showToast(resData.message || "저장이 완료되었습니다.", "success");
+                            loadActiveTab();
+                        } else {
+                            if (typeof showToast === "function") showToast("저장 실패: " + (resData ? resData.message : "오류"), "error");
+                        }
+                    })
+                    .catch(err => {
+                        console.error("[W_JA990H] save error:", err);
+                        if (typeof showToast === "function") showToast("저장 중 오류가 발생했습니다.", "error");
+                    });
+            }
+
+            function bindDetailNavEvents() {
+                const detailSection = q(".detail-section");
+                if (!detailSection) return;
+
+                detailSection.onInsert = function() {
+                    if (!selectedBondData || !selectedBondData.jmCd) {
+                        if (typeof showToast === "function") showToast("좌측 목록에서 채권종목을 먼저 선택하세요.", "warning");
+                        return false;
+                    }
+                    const rows = gridPeriod ? gridPeriod.getData() : [];
+                    const corpGr = typeof resolveCorpGr === "function" ? resolveCorpGr(pane) : "";
+                    gridPeriod.addRow({
+                        corpGr: corpGr,
+                        jmCd: selectedBondData.jmCd,
+                        ijaGb: "B",
+                        guganNo: rows.length + 1,
+                        guganIlsu: 0,
+                        guganIja: 0,
+                        guganIyul: selectedBondData.pyomIyul || 0,
+                        comIjaGb: "7",
+                        isNew: true,
+                        rowStatus: "C"
+                    }, false);
+                    return false;
+                };
+
+                detailSection.onDelete = function() {
+                    if (!gridPeriod) return false;
+                    const selected = gridPeriod.getSelectedRows();
+                    if (!selected || selected.length === 0) {
+                        if (typeof showToast === "function") showToast("삭제할 구간 행을 선택하세요.", "warning");
+                        return false;
+                    }
+                    selected.forEach(row => {
+                        const d = row.getData();
+                        if (d && !d.isNew) {
+                            deletedPeriodList.push(Object.assign({}, d, { isDeleted: true, rowStatus: "D" }));
+                        }
+                        row.delete();
+                    });
+                    return false;
+                };
+            }
+
+            function initEvents() {
+                pane.onSearch = loadActiveTab;
+                pane.onRetrieve = loadActiveTab;
+                pane.onInput = handleInput;
+                pane.onCopy = handleCopy;
+                pane.onDelete = handleDelete;
+                pane.onSave = handleSave;
+                pane.onExcel = function() {
+                    if (activeTab === "T2" && gridBondType) {
+                        gridBondType.download("xlsx", "채권종류.xlsx", { sheetName: "채권종류" });
+                    } else if (gridBond) {
+                        gridBond.download("xlsx", "채권종목.xlsx", { sheetName: "채권종목" });
+                    }
+                };
+                pane.onCorpGrChange = function(newCorpGr) {
+                    lastLoadedBondKey = null;
+                    ue_dddw_retrieve(newCorpGr).then(() => loadActiveTab());
+                };
+                pane.onRefresh = function() {
+                    if (gridBond) gridBond.clearData();
+                    if (gridPeriod) gridPeriod.clearData();
+                    if (gridBondType) gridBondType.clearData();
+                    selectedBondData = null;
+                    lastLoadedBondKey = null;
+                    deletedBondList = [];
+                    deletedPeriodList = [];
+                    deletedBondTypeList = [];
+                    isMonthEndFiltered = false;
+                    renderDangaResult(null);
+                    const btnCheck = q("#btnCheckMonthEnd");
+                    if (btnCheck) btnCheck.disabled = true;
+                    if (typeof window.ButtonRole !== "undefined" && typeof window.ButtonRole.setSearchState === "function") {
+                        window.ButtonRole.setSearchState(pane, false);
+                    }
+                };
+
+                // Tab switching
+                pane.querySelectorAll(".ja990h-tab-btn").forEach(btn => {
+                    btn.addEventListener("click", function() {
+                        const target = btn.getAttribute("data-tab");
+                        if (!target || target === activeTab) return;
+                        activeTab = target;
+                        pane.querySelectorAll(".ja990h-tab-btn").forEach(b => {
+                            const isActive = b.getAttribute("data-tab") === target;
+                            b.classList.toggle("active", isActive);
+                            b.setAttribute("aria-selected", isActive ? "true" : "false");
+                        });
+                        pane.querySelectorAll(".ja990h-tab-panel").forEach(p => {
+                            p.classList.toggle("active", p.getAttribute("data-tab-panel") === target);
+                        });
+                        requestAnimationFrame(() => {
+                            try {
+                                if (target === "T2") {
+                                    if (!gridBondType) {
+                                        initBondTypeGrid();
+                                    } else if (bondTypeBuilt && gridBondType.element && gridBondType.element.offsetParent !== null) {
+                                        gridBondType.redraw(true);
+                                    }
+                                } else {
+                                    if (gridBond && gridBond.element && gridBond.element.offsetParent !== null) gridBond.redraw(true);
+                                    if (gridPeriod && gridPeriod.element && gridPeriod.element.offsetParent !== null) gridPeriod.redraw(true);
+                                }
+                            } catch (err) {
+                                console.debug("[W_JA990H] redraw skipped:", err);
+                            }
+                        });
+                        loadActiveTab();
+                    });
+                });
+
+                const filterDddw = q("#filterDddw");
+                if (filterDddw) {
+                    filterDddw.addEventListener("change", () => loadActiveTab());
+                }
+
+                // 말일점검 (cb_other)
+                const btnCheck = q("#btnCheckMonthEnd");
+                if (btnCheck) {
+                    btnCheck.addEventListener("click", function() {
+                        if (!gridBond) return;
+                        if (isMonthEndFiltered) {
+                            gridBond.clearFilter();
+                            isMonthEndFiltered = false;
+                            if (typeof showToast === "function") showToast("말일점검 필터가 해제되었습니다.", "info");
+                        } else {
+                            gridBond.setFilter(function(data) {
+                                const b = normalizeIsoDate(data.balhYmd);
+                                const s = normalizeIsoDate(data.sanghwYmd);
+                                const bDay = b ? Number(b.substring(8, 10)) : 0;
+                                const sDay = s ? Number(s.substring(8, 10)) : 0;
+                                return bDay > 27 || bDay !== sDay;
+                            });
+                            isMonthEndFiltered = true;
+                            if (typeof showToast === "function") showToast("말일점검 필터가 적용되었습니다.", "info");
+                        }
+                    });
+                }
+
+                // API종목생성 (cb_api)
+                const btnApi = q("#btnCreateApiBond");
+                if (btnApi) {
+                    btnApi.addEventListener("click", function() {
+                        const corpGr = typeof resolveCorpGr === "function" ? resolveCorpGr(pane) : "";
+                        if (!corpGr || !selectedBondData || !selectedBondData.asCjCd) {
+                            if (typeof showToast === "function") showToast("KAP종목코드가 있는 채권을 선택하세요.", "warning");
+                            return;
+                        }
+                        const params = new URLSearchParams({
+                            corpGr: corpGr,
+                            jmCd: selectedBondData.asCjCd
+                        });
+                        fetch(`/api/codemanagement/ja990h/create-api-bond?${params.toString()}`, { method: "POST" })
+                            .then(res => res.json())
+                            .then(resData => {
+                                if (resData && resData.success) {
+                                    if (typeof showToast === "function") showToast(resData.message || "종목생성 정상처리", "success");
+                                    loadActiveTab();
+                                } else {
+                                    if (typeof showToast === "function") showToast(resData ? resData.message : "종목생성 실패", "warning");
+                                }
+                            })
+                            .catch(err => {
+                                console.error("[W_JA990H] create-api-bond error:", err);
+                                if (typeof showToast === "function") showToast("API 종목생성 중 오류가 발생했습니다.", "error");
+                            });
+                    });
+                }
+
+                // 구간이자생성 (cb_1)
+                const btnGen = q("#btnGenerateInterest");
+                if (btnGen) {
+                    btnGen.addEventListener("click", function() {
+                        const corpGr = typeof resolveCorpGr === "function" ? resolveCorpGr(pane) : "";
+                        if (!corpGr) return;
+                        const hasRows = gridPeriod && gridPeriod.getData().length > 0;
+                        const msg = hasRows
+                            ? "구간이자 재생성(기존구간 삭제)을 실행하시겠습니까?"
+                            : "구간이자 생성을 실행하시겠습니까?";
+                        if (!confirm(msg)) return;
+
+                        if (gridPeriod) gridPeriod.setData([]);
+                        const params = new URLSearchParams({ corpGr: corpGr });
+                        if (selectedBondData && selectedBondData.jmCd) {
+                            params.set("jmCd", selectedBondData.jmCd);
+                        }
+                        fetch(`/api/codemanagement/ja990h/generate-interest?${params.toString()}`, { method: "POST" })
+                            .then(res => res.json())
+                            .then(resData => {
+                                if (resData && resData.success) {
+                                    if (typeof showToast === "function") showToast(resData.message || "구간이자가 생성되었습니다.", "success");
+                                    if (selectedBondData) loadPeriodAndDanga(selectedBondData, true);
+                                } else {
+                                    if (typeof showToast === "function") showToast("구간이자 생성 실패: " + (resData ? resData.message : "오류"), "error");
+                                }
+                            })
+                            .catch(err => {
+                                console.error("[W_JA990H] generate-interest error:", err);
+                                if (typeof showToast === "function") showToast("구간이자 생성 중 오류가 발생했습니다.", "error");
+                            });
+                    });
+                }
+
+                // 단가 시뮬레이션 입력 이벤트
+                const dangaYmdInput = q("#dangaYmd");
+                if (dangaYmdInput && !dangaYmdInput.value && INITIAL_YMD) {
+                    dangaYmdInput.value = formatDateDisplay(INITIAL_YMD);
+                }
+                ["#dangaAekm", "#dangaPrice", "#dangaAek", "#dangaYmd"].forEach(sel => {
+                    const el = q(sel);
+                    if (!el) return;
+                    el.addEventListener("keydown", function(e) {
+                        if (e.key === "Enter" && selectedBondData && selectedBondData.jmCd) {
+                            loadDangaSim(selectedBondData.jmCd);
+                        }
+                    });
+                    el.addEventListener("change", function() {
+                        if (selectedBondData && selectedBondData.jmCd) {
+                            loadDangaSim(selectedBondData.jmCd);
+                        }
+                    });
+                });
+
+                bindDetailNavEvents();
+            }
+
+            function startInit() {
+                if (isInitialized) return;
+                isInitialized = true;
+
+                initBondGrid();
+                initPeriodGrid();
+                initEvents();
+
+                ue_dddw_retrieve().then(() => {
+                    loadActiveTab();
+                });
+            }
+
+            document.addEventListener("DOMContentLoaded", startInit);
+            if (document.readyState === "complete" || document.readyState === "interactive") {
+                setTimeout(startInit, 50);
+            }
+        })();
+    </script>
+</div>
+</html>

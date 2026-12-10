@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<div class="view-container layout-split ksdcode-container layout-mobile-stack-container" th:fragment="ksdcodeView">
+
+    <!-- Row 1: Top Action Toolbar -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- Main Left-Right Split Layout (wt_vertdetail) -->
+    <div class="layout-split-h split-body" data-split-key="W_KSDCODE_MAIN" data-default-ratio="38:62">
+        <!-- Left: Master Grid (d_ksdcode_1) -->
+        <div class="pane-left master-section">
+            <div class="pane-header">
+                <span><i class="fa-solid fa-layer-group"></i> 예탁원 코드 그룹</span>
+            </div>
+            <div class="pane-body">
+                <div id="ksdcode-master-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+            </div>
+        </div>
+
+        <!-- Right: Detail Grid (d_ksdcode_2 / d_ksdcode_k01) -->
+        <div class="pane-right detail-section">
+            <div class="pane-header" style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                <span><i class="fa-solid fa-list-check"></i> <span id="ksdcode-detail-title">세부코드</span></span>
+                <div th:replace="~{fragments/grid/detail_nav :: detailNav(targetGrid='#ksdcode-detail-grid', fileName='예탁원_세부코드', buttons='1111111111')}"></div>
+            </div>
+            <div class="pane-body">
+                <div id="ksdcode-detail-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+            </div>
+        </div>
+    </div>
+
+    <script th:inline="javascript">
+        (function () {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+            if (!pane) return;
+
+            const corpGr = /*[[${corpGr}]]*/ '';
+            let masterGrid = null;
+            let detailGrid = null;
+            let activeGridKey = 'MASTER';
+            let selectedGrCd = '';
+            let currentDetailMode = 'DEFAULT'; // 'DEFAULT' (d_ksdcode_2) | 'K01' (d_ksdcode_k01)
+
+            let deletedMasters = [];
+            let deletedDetails = [];
+            const dddwOptionsMap = { grcd_f1: [] };
+
+            function notify(msg, type) {
+                if (typeof window.showToast === 'function') {
+                    window.showToast(msg, type || 'info');
+                } else {
+                    alert(msg);
+                }
+            }
+
+            function fetchJson(url) {
+                return fetch(url, { credentials: 'same-origin' }).then(res => {
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    return res.json();
+                });
+            }
+
+            function getDddwLabel(key, val) {
+                if (typeof window.f_dddwctl === 'function' && typeof window.f_dddwctl.getLabel === 'function') {
+                    return window.f_dddwctl.getLabel(dddwOptionsMap, key, val) || (val != null ? String(val) : '');
+                }
+                return val != null ? String(val) : '';
+            }
+
+            function toEditorValues(key) {
+                const list = dddwOptionsMap[key] || [];
+                return list.map(it => {
+                    const code = (it.code != null ? it.code : (it.SEBU_CD != null ? it.SEBU_CD : (it.cd != null ? it.cd : ''))).toString().trim();
+                    const name = (it.name != null ? it.name : (it.SEBU_CD_NM != null ? it.SEBU_CD_NM : (it.dscr != null ? it.dscr : code))).toString().trim();
+                    return { value: code, label: name, code: code, name: name };
+                });
+            }
+
+            function buildDddwEditorParams(key, codeTitle, nameTitle) {
+                const formatter = (typeof window.f_dddwctl === 'function' && typeof window.f_dddwctl.get2ColItemFormatter === 'function')
+                    ? window.f_dddwctl.get2ColItemFormatter(codeTitle, nameTitle)
+                    : undefined;
+                return {
+                    valuesLookup: () => toEditorValues(key),
+                    autocomplete: false,
+                    listOnEmpty: true,
+                    itemFormatter: formatter
+                };
+            }
+
+            async function loadDddwData() {
+                if (typeof window.f_dddwctl !== 'function') return;
+                try {
+                    const list = await window.f_dddwctl('grcd_f1', corpGr || '', '', 1, '');
+                    dddwOptionsMap.grcd_f1 = Array.isArray(list) ? list : [];
+                } catch (e) {
+                    console.warn('W_KSDCODE DDDW 로드 실패:', e);
+                }
+            }
+
+            function markEdited(cell) {
+                const d = cell.getRow().getData();
+                if (!d.isNew) {
+                    d.isUpdated = true;
+                    d.rowStatus = 'U';
+                }
+            }
+
+            function getDefaultDetailColumns() {
+                return [
+                    { title: 'No.', headerSort: false, formatter: 'rownum', hozAlign: 'center', width: 45, resizable: false, frozen: true },
+                    {
+                        title: '세부코드',
+                        field: 'sebuCd',
+                        width: 120,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        editor: 'input',
+                        editorParams: { elementAttributes: { maxlength: '12', style: 'text-transform:uppercase;' } },
+                        cellClick: window.aamsCellEdit,
+                        editable: true,
+                        cellEdited: cell => {
+                            const val = (cell.getValue() || '').toString().trim().toUpperCase();
+                            cell.setValue(val, true);
+                            markEdited(cell);
+                        }
+                    },
+                    {
+                        title: '세부코드명',
+                        field: 'sebuCdNm',
+                        minWidth: 280,
+                        hozAlign: 'left',
+                        headerHozAlign: 'center',
+                        editor: 'input',
+                        cellClick: window.aamsCellEdit,
+                        editable: true,
+                        cellEdited: markEdited
+                    }
+                ];
+            }
+
+            function getK01DetailColumns() {
+                return [
+                    { title: 'No.', headerSort: false, formatter: 'rownum', hozAlign: 'center', width: 45, resizable: false, frozen: true },
+                    {
+                        title: '세부코드',
+                        field: 'sebuCd',
+                        width: 100,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        editor: 'input',
+                        editorParams: { elementAttributes: { maxlength: '12', style: 'text-transform:uppercase;' } },
+                        cellClick: window.aamsCellEdit,
+                        editable: true,
+                        cellEdited: cell => {
+                            const val = (cell.getValue() || '').toString().trim().toUpperCase();
+                            cell.setValue(val, true);
+                            markEdited(cell);
+                        }
+                    },
+                    {
+                        title: '차입상대방',
+                        field: 'grcdF1',
+                        width: 160,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        formatter: cell => getDddwLabel('grcd_f1', cell.getValue()),
+                        editor: 'list',
+                        editorParams: buildDddwEditorParams('grcd_f1', '코드', '차입상대방'),
+                        cellClick: window.aamsCellEdit,
+                        editable: true,
+                        cellEdited: markEdited
+                    },
+                    {
+                        title: '세부코드명',
+                        field: 'sebuCdNm',
+                        minWidth: 220,
+                        hozAlign: 'left',
+                        headerHozAlign: 'center',
+                        editor: 'input',
+                        cellClick: window.aamsCellEdit,
+                        editable: true,
+                        cellEdited: markEdited
+                    },
+                    {
+                        title: '은행첨부',
+                        field: 'refBank',
+                        width: 100,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        editor: 'input',
+                        editorParams: { elementAttributes: { maxlength: '3' } },
+                        cellClick: window.aamsCellEdit,
+                        editable: true,
+                        cellEdited: markEdited
+                    },
+                    {
+                        title: '사무관리첨부',
+                        field: 'refSamu',
+                        width: 110,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        editor: 'input',
+                        editorParams: { elementAttributes: { maxlength: '4' } },
+                        cellClick: window.aamsCellEdit,
+                        editable: true,
+                        cellEdited: markEdited
+                    }
+                ];
+            }
+
+            function switchDetailColumns(grCd) {
+                const targetMode = (grCd === 'K01') ? 'K01' : 'DEFAULT';
+                if (detailGrid && currentDetailMode !== targetMode) {
+                    currentDetailMode = targetMode;
+                    detailGrid.setColumns(targetMode === 'K01' ? getK01DetailColumns() : getDefaultDetailColumns());
+                }
+            }
+
+            function updateDetailTitle(grCd) {
+                const el = pane.querySelector('#ksdcode-detail-title');
+                if (el) {
+                    el.textContent = grCd ? ('세부코드 (' + grCd + ')') : '세부코드';
+                }
+            }
+
+            function buildGrids() {
+                const masterEl = pane.querySelector('#ksdcode-master-grid');
+                const detailEl = pane.querySelector('#ksdcode-detail-grid');
+
+                masterGrid = new Tabulator(masterEl, {
+                    layout: 'fitDataFill',
+                    height: '100%',
+                    selectable: 1,
+                    placeholder: '조회된 예탁원 코드가 없습니다.',
+                    columns: [
+                        { title: 'No.', headerSort: false, formatter: 'rownum', hozAlign: 'center', width: 45, resizable: false, frozen: true },
+                        {
+                            title: '코드',
+                            field: 'grCd',
+                            width: 80,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            editor: 'input',
+                            editorParams: { elementAttributes: { maxlength: '3', style: 'text-transform:uppercase;' } },
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: cell => {
+                                const val = (cell.getValue() || '').toString().trim().toUpperCase();
+                                cell.setValue(val, true);
+                                markEdited(cell);
+                                switchDetailColumns(val);
+                                selectedGrCd = val;
+                                updateDetailTitle(val);
+                                if (detailGrid) {
+                                    detailGrid.getRows().forEach(r => {
+                                        r.update({ grCd: val, isUpdated: !r.getData().isNew });
+                                    });
+                                }
+                            }
+                        },
+                        {
+                            title: '코드명',
+                            field: 'sebuCdNm',
+                            minWidth: 200,
+                            hozAlign: 'left',
+                            headerHozAlign: 'center',
+                            editor: 'input',
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: markEdited
+                        }
+                    ]
+                });
+
+                masterGrid.on('rowClick', (e, row) => {
+                    activeGridKey = 'MASTER';
+                    masterGrid.deselectRow();
+                    row.select();
+                    const d = row.getData();
+                    const grCd = d ? (d.grCd || '') : '';
+                    switchDetailColumns(grCd);
+                    if (d && grCd && !d.isNew) {
+                        loadDetailList(grCd);
+                    } else {
+                        selectedGrCd = grCd;
+                        deletedDetails = [];
+                        detailGrid.replaceData([]);
+                        updateDetailTitle(grCd);
+                    }
+                });
+
+                detailGrid = new Tabulator(detailEl, {
+                    layout: 'fitDataFill',
+                    height: '100%',
+                    selectable: true,
+                    placeholder: '코드 그룹을 선택하세요.',
+                    columns: getDefaultDetailColumns()
+                });
+
+                detailGrid.on('rowClick', () => { activeGridKey = 'DETAIL'; });
+                detailGrid.on('cellClick', () => { activeGridKey = 'DETAIL'; });
+            }
+
+            async function loadMasterList() {
+                try {
+                    deletedMasters = [];
+                    deletedDetails = [];
+                    const list = await fetchJson('/api/codemanagement/ksdcode/master');
+                    await masterGrid.replaceData(Array.isArray(list) ? list : []);
+                    const rows = masterGrid.getRows();
+                    if (rows.length > 0) {
+                        masterGrid.deselectRow();
+                        rows[0].select();
+                        const first = rows[0].getData();
+                        switchDetailColumns(first.grCd);
+                        await loadDetailList(first.grCd);
+                    } else {
+                        selectedGrCd = '';
+                        switchDetailColumns('');
+                        await detailGrid.replaceData([]);
+                        updateDetailTitle('');
+                    }
+                    if (typeof window.setPaneToolbarState === 'function') {
+                        window.setPaneToolbarState(pane, 'retrieved');
+                    }
+                } catch (e) {
+                    console.error('W_KSDCODE 마스터 조회 오류:', e);
+                    notify('조회 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            async function loadDetailList(grCd) {
+                selectedGrCd = grCd || '';
+                deletedDetails = [];
+                updateDetailTitle(selectedGrCd);
+                if (!selectedGrCd) {
+                    await detailGrid.replaceData([]);
+                    return;
+                }
+                try {
+                    const list = await fetchJson('/api/codemanagement/ksdcode/detail?grCd=' + encodeURIComponent(selectedGrCd));
+                    await detailGrid.replaceData(Array.isArray(list) ? list : []);
+                } catch (e) {
+                    console.error('W_KSDCODE 디테일 조회 오류:', e);
+                    notify('세부코드 조회 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            function addRow(targetType) {
+                if (targetType === 'DETAIL') {
+                    if (!selectedGrCd) {
+                        notify('먼저 코드 그룹을 선택해 주세요.', 'warning');
+                        return;
+                    }
+                    detailGrid.addRow({
+                        grCd: selectedGrCd,
+                        sebuCd: '',
+                        sebuCdNm: '',
+                        grcdF1: '',
+                        refBank: '',
+                        refSamu: '',
+                        isNew: true,
+                        rowStatus: 'C'
+                    }, false);
+                } else {
+                    masterGrid.addRow({
+                        grCd: '',
+                        sebuCd: '.',
+                        sebuCdNm: '',
+                        isNew: true,
+                        rowStatus: 'C'
+                    }, false);
+                }
+            }
+
+            function copyRow(targetType) {
+                const grid = targetType === 'DETAIL' ? detailGrid : masterGrid;
+                const sel = grid ? grid.getSelectedRows() : [];
+                if (!sel || sel.length === 0) {
+                    notify('복사할 행을 선택해 주세요.', 'warning');
+                    return;
+                }
+                const src = Object.assign({}, sel[0].getData());
+                delete src.origGrCd;
+                delete src.origSebuCd;
+                src.isNew = true;
+                src.isUpdated = false;
+                src.isDeleted = false;
+                src.rowStatus = 'C';
+                grid.addRow(src, false);
+            }
+
+            function deleteRow(targetType) {
+                const grid = targetType === 'DETAIL' ? detailGrid : masterGrid;
+                const deletedArr = targetType === 'DETAIL' ? deletedDetails : deletedMasters;
+                const sel = grid ? grid.getSelectedRows() : [];
+                if (!sel || sel.length === 0) {
+                    notify('삭제할 행을 선택해 주세요.', 'warning');
+                    return;
+                }
+                sel.forEach(row => {
+                    const d = row.getData();
+                    if (!d.isNew) {
+                        d.isDeleted = true;
+                        d.rowStatus = 'D';
+                        deletedArr.push(d);
+                    }
+                    row.delete();
+                });
+            }
+
+            function collectChanges(grid, deletedArr) {
+                const rows = grid ? grid.getData() : [];
+                const changed = rows.filter(r => r && (r.isNew || r.isUpdated || r.rowStatus === 'C' || r.rowStatus === 'U'));
+                return (deletedArr || []).concat(changed);
+            }
+
+            async function saveAll() {
+                const masters = collectChanges(masterGrid, deletedMasters);
+                const details = collectChanges(detailGrid, deletedDetails);
+                if (masters.length === 0 && details.length === 0) {
+                    notify('저장할 변경 내역이 없습니다.', 'info');
+                    return;
+                }
+                try {
+                    const csrfToken = document.querySelector('meta[name="_csrf"]')?.getAttribute('content');
+                    const csrfHeader = document.querySelector('meta[name="_csrf_header"]')?.getAttribute('content');
+                    const headers = { 'Content-Type': 'application/json' };
+                    if (csrfToken && csrfHeader) headers[csrfHeader] = csrfToken;
+
+                    const res = await fetch('/api/codemanagement/ksdcode/save', {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers,
+                        body: JSON.stringify({ masters, details })
+                    });
+                    const data = await res.json();
+                    if (!res.ok || !data.success) {
+                        notify((data && data.message) || '저장에 실패했습니다.', 'error');
+                        return;
+                    }
+                    notify(data.message || '저장이 완료되었습니다.', 'success');
+                    await loadMasterList();
+                } catch (e) {
+                    console.error('W_KSDCODE 저장 오류:', e);
+                    notify('저장 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            function bindDetailNav() {
+                const nav = pane.querySelector('.detail-section .detail-nav-group');
+                if (!nav) return;
+                nav.addEventListener('click', e => {
+                    const btn = e.target.closest('button');
+                    if (!btn) return;
+                    activeGridKey = 'DETAIL';
+                    const action = btn.dataset.action || btn.className;
+                    if (action.includes('btn-nav-input') || btn.title === '입력') {
+                        addRow('DETAIL');
+                    } else if (action.includes('btn-nav-copy') || btn.title === '복사') {
+                        copyRow('DETAIL');
+                    } else if (action.includes('btn-nav-delete') || btn.title === '삭제') {
+                        deleteRow('DETAIL');
+                    } else if (action.includes('btn-nav-save') || btn.title === '저장') {
+                        saveAll();
+                    }
+                });
+            }
+
+            function bindToolbar() {
+                pane.onSearch = () => loadMasterList();
+                pane.onInput = () => addRow(activeGridKey);
+                pane.onCopy = () => copyRow(activeGridKey);
+                pane.onDelete = () => deleteRow(activeGridKey);
+                pane.onSave = () => saveAll();
+                pane.onExcel = () => {
+                    const grid = activeGridKey === 'DETAIL' ? detailGrid : masterGrid;
+                    if (grid) {
+                        grid.download('xlsx', 'W_KSDCODE_' + activeGridKey + '.xlsx', { sheetName: activeGridKey });
+                    }
+                };
+                pane.onRefresh = () => loadMasterList();
+            }
+
+            async function init() {
+                await loadDddwData();
+                buildGrids();
+                bindDetailNav();
+                bindToolbar();
+
+                if (typeof window.initAamsSplitters === 'function') {
+                    window.initAamsSplitters(pane);
+                }
+
+                await loadMasterList();
+            }
+
+            init();
+        })();
+    </script>
+</div>
+</html>

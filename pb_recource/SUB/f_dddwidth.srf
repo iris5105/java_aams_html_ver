@@ -5,48 +5,89 @@ forward prototypes
 global subroutine f_dddwidth (fw_u_dwo dw, string dddw_id)
 end prototypes
 
-global subroutine f_dddwidth (fw_u_dwo dw, string dddw_id);LONG  ll       , ll_Width  , ll_Leng, ll_count, ll_equal
-LONG  ll_unit_7, ll_unit_14, ll_cd = 2, ll_dscr = 4
+global subroutine f_dddwidth (fw_u_dwo dw, string dddw_id);LONG  ll, ll_width, ll_leng, ll_count, ll_unit_7, ll_unit_14, ll_cd_width, ll_percent
+LONG  ll_cd = 2
+LONG  ll_dscr = 4
 
-STRING   ls_cd, ls_dscr
+BOOLEAN  lb_cd
+BOOLEAN  lb_equal = TRUE
+
+STRING   ls_cd, ls_dscr, ls_value
 
 DATAWINDOWCHILD   ldwc
 
-IF dw.GETCHILD (dddw_ID, ldwc)=-1 THEN RETURN
+IF dw.GETCHILD (dddw_ID, ldwc) = -1 THEN RETURN
 
-ls_cd = ldwc.DESCRIBE ('cd.width')
-IF ls_cd<>'!' AND ls_cd<>'?' THEN
-      IF Dec(ls_cd)>38 THEN RETURN
+// 기존 처리 조건 유지
+ls_value  = ldwc.DESCRIBE ("cd.width")
+
+IF IsNumber (ls_value) Then
+   IF Dec (ls_value) > 38 THEN RETURN
 END IF
 
-ll_width = dec (dw.DESCRIBE(dddw_ID + '.width'))
+// Describe 결과를 확인한 후 숫자로 변환
+ls_value  = dw.DESCRIBE (dddw_ID + ".width")
+
+IF IsNull (ls_value)       THEN RETURN
+IF NOT IsNumber (ls_value) THEN RETURN
+
+ll_width  = dec (ls_value)
 IF ll_width <= 0 THEN RETURN
 
-ll_count = ldwc.ROWCOUNT ( )
-FOR  ll = 1  TO  ll_count
-   ls_cd   = ldwc.GETITEMSTRING (ll, 1)
-   ls_dscr = ldwc.GETITEMSTRING (ll, 2)
+ll_count  = ldwc.ROWCOUNT ( )
 
-   IF F_NOTNULL (ls_cd)   THEN ll_cd = MAX (ll_cd, LenA (ls_cd))
+FOR ll = 1 TO ll_count
+   ls_cd    = ldwc.GETITEMSTRING (ll, 1)
+   ls_dscr  = ldwc.GETITEMSTRING (ll, 2)
+
+   // 코드 유효성은 행마다 한 번만 확인
+   lb_cd  = F_NOTNULL (ls_cd)
+   IF lb_cd Then
+      ll_cd  = MAX (ll_cd, LenA (ls_cd))
+   END IF
+
    IF F_NOTNULL (ls_dscr) THEN ll_dscr = MAX (ll_dscr, LenA (ls_dscr))
-   IF ls_cd=ls_dscr AND F_NOTNULL (ls_cd) THEN ll_equal ++
+
+   // 한 행이라도 다르면 이후 동일 여부 비교 생략
+   IF lb_equal Then
+      IF IsNull (lb_cd) Then
+         lb_equal  = FALSE
+      ElseIF NOT lb_cd Then
+         lb_equal  = FALSE
+      ElseIF IsNull (ls_cd) Then
+         lb_equal  = FALSE
+      ElseIF IsNull (ls_dscr) Then
+         lb_equal  = FALSE
+      ElseIF ls_cd<>ls_dscr Then
+         lb_equal  = FALSE
+      END IF
+   END IF
 NEXT
+
 ll_cd ++
 
-IF ll_count>0 AND ll_count=ll_equal THEN ll_cd = 0 // 코드와 명이 같은경우 명만 NO Display
+// 모든 행에서 코드와 명칭이 같으면 코드 숨김
+IF ll_count > 0 AND lb_equal THEN ll_cd = 0
 
-ll_unit_7  = PixelsToUnits (7, XPixelsToUnits!)
-ll_unit_14 = PixelsToUnits (14, XPixelsToUnits!)
+ll_unit_7   = PixelsToUnits (7, XPixelsToUnits!)
+ll_unit_14  = PixelsToUnits (14, XPixelsToUnits!)
 
-ll_leng = (ll_cd * ll_unit_7 + ll_unit_14) + (ll_dscr * ll_unit_7) + 100
+IF ll_unit_7 <= 0 OR ll_unit_14 <= 0 THEN RETURN
 
-IF ll_cd=0  THEN
-   ls_cd = '#1.width=0'
+IF ll_cd=0 Then
+   ll_cd_width  = 0
 ELSE
-   ls_cd = '#1.width=' + string (ll_cd * ll_unit_7 + ll_unit_14)
+   ll_cd_width  = ll_cd * ll_unit_7 + ll_unit_14
 END IF
-ldwc.Modify (ls_cd + "~t#2.tag='" + string (ll_leng) + "'")
 
-IF ll_width<ll_leng THEN dw.Modify (dddw_ID + '.dddw.percentwidth=' + string (truncate (ll_leng / ll_width * 100, 0) + 8))
+// 기존 전체 폭 계산 및 여백 유지
+ll_leng  = (ll_cd + ll_dscr) * ll_unit_7 + ll_unit_14 + 100
+
+ldwc.MODIFY ("#1.width=" + String (ll_cd_width) + "~t#2.tag='" + String (ll_leng) + "'")
+IF ll_width<ll_leng Then
+   // 소수 계산을 명시하고 기존 +8 보정 유지
+   ll_percent  = Truncate (Dec (ll_leng) * 100 / ll_width, 0) + 8
+   dw.MODIFY (dddw_ID + ".dddw.percentwidth=" + string (ll_percent))
+END IF
 end subroutine
 

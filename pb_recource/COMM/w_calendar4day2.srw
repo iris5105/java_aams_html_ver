@@ -279,7 +279,7 @@ il_prevcolor_f = Long(dw_f.Describe(is_choosedate_f + ".Color"))
 dw_f.modify(is_choosedate_f + ".border=4")
 dw_f.modify(is_choosedate_f + ".Font.height='-11'")
 dw_f.modify(is_choosedate_f + ".Font.Weight='700'")
-dw_f.modify(is_choosedate_f + ".Color='" + String(il_selectcolor) + "'")
+//dw_f.modify(is_choosedate_f + ".Color='" + String(il_selectcolor) + "'")
 
 Return 0
 end function
@@ -410,7 +410,7 @@ il_prevcolor_t = Long(dw_t.Describe(is_choosedate_t + ".Color"))
 dw_t.modify(is_choosedate_t + ".border=4")
 dw_t.modify(is_choosedate_t + ".Font.height='-11'")
 dw_t.modify(is_choosedate_t + ".Font.Weight='700'")
-dw_t.modify(is_choosedate_t + ".Color='" + String(il_selectcolor) + "'")
+//dw_t.modify(is_choosedate_t + ".Color='" + String(il_selectcolor) + "'")
 
 Return 0
 end function
@@ -459,7 +459,7 @@ il_prevcolor_f = Long(dw_f.Describe(is_choosedate_f + ".Color"))
 dw_f.modify(is_choosedate_f + ".border=4")
 dw_f.modify(is_choosedate_f + ".Font.height='-11'")
 dw_f.modify(is_choosedate_f + ".Font.Weight='700'")
-dw_f.modify(is_choosedate_f + ".Color='" + String(il_selectcolor) + "'")
+//dw_f.modify(is_choosedate_f + ".Color='" + String(il_selectcolor) + "'")
 
 Return 0
 end function
@@ -481,7 +481,7 @@ il_prevcolor_t = Long(dw_t.Describe(is_choosedate_t + ".Color"))
 dw_t.modify(is_choosedate_t + ".border=4")
 dw_t.modify(is_choosedate_t + ".Font.height='-11'")
 dw_t.modify(is_choosedate_t + ".Font.Weight='700'")
-dw_t.modify(is_choosedate_t + ".Color='" + String(il_selectcolor) + "'")
+//dw_t.modify(is_choosedate_t + ".Color='" + String(il_selectcolor) + "'")
 
 Return 0
 end function

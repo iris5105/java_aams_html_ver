@@ -31,4 +31,16 @@ public class Szx0ym {
 
     @Column(name = "ID_DAE_CD", length = 10)
     private String idDaeCd;
+
+    @Column(name = "SS_DAE_CD", length = 1)
+    private String ssDaeCd;
+
+    @Column(name = "SRS_MM", length = 1)
+    private String srsMm;
+
+    @Column(name = "CALL_MM", length = 1)
+    private String callMm;
+
+    @Column(name = "PUT_MM", length = 1)
+    private String putMm;
 }

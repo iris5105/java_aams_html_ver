@@ -32,4 +32,16 @@ public class Szx1gr {
     @Id
     @Column(name = "SEBU_CD", length = 20, nullable = false)
     private String sebuCd;
+
+    @Column(name = "SEBU_CD_NM", length = 500)
+    private String sebuCdNm;
+
+    @Column(name = "SEBU_CD_EFNM", length = 80)
+    private String sebuCdEfnm;
+
+    @Column(name = "SEBU_CD_ENM", length = 80)
+    private String sebuCdEnm;
+
+    @Column(name = "SEBU_NUM")
+    private java.math.BigDecimal sebuNum;
 }

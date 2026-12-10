@@ -255,7 +255,7 @@ il_prevcolor = Long(dw_cal.Describe(is_getfocused + ".Color"))
 dw_cal.modify(is_getfocused + ".border=4")
 dw_cal.modify(is_getfocused + ".Font.height='-11'")
 dw_cal.modify(is_getfocused + ".Font.Weight='700'")
-dw_cal.modify(is_getfocused + ".Color='" + string (il_selectcolor) + "'")
+//dw_cal.modify(is_getfocused + ".Color='" + string (il_selectcolor) + "'")
 
 Return 0
 end function
@@ -277,7 +277,7 @@ il_prevcolor = Long(dw_cal.Describe(is_getfocused + ".Color"))
 dw_cal.modify(is_getfocused + ".border=4")
 dw_cal.modify(is_getfocused + ".Font.height='-11'")
 dw_cal.modify(is_getfocused + ".Font.Weight='700'")
-dw_cal.modify(is_getfocused + ".Color='" + String(il_selectcolor) + "'")
+//dw_cal.modify(is_getfocused + ".Color='" + String(il_selectcolor) + "'")
 
 Return 0
 end function

@@ -290,9 +290,9 @@ OPEN (iw_login, gnv_vari.w_login)
 end event
 
 event oue_applicationidle();// Application Idle Timeout
-messagebox ('Notice', "장시간 프로그램을 사용하지 않아 프로그램을 종료합니다")
-RegistryDelete ("HKEY_CURRENT_USER\Software\AAMS\Version\File", "downfile")
-gfp.killprocess ('aams.exe')
+//messagebox ('Notice', "장시간 프로그램을 사용하지 않아 프로그램을 종료합니다")
+//RegistryDelete ("HKEY_CURRENT_USER\Software\AAMS\Version\File", "downfile")
+//gfp.killprocess ('aams.exe')
 end event
 
 event oue_logoutprocess();// 로그아웃 프로세스를 기술합니다

@@ -23,6 +23,11 @@
             text-align: center;
             background: #d0d2d5;
         }
+
+        .ja020c-container .ja020c-field-invalid {
+            border-color: #ef4444 !important;
+            box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.25) !important;
+        }
     </style>
 
     <!-- 1. 상단 공통 툴바 -->
@@ -683,6 +688,60 @@
                 }
             }
 
+            function clearInvalidFilters() {
+                pane.querySelectorAll('.ja020c-field-invalid').forEach(el => el.classList.remove('ja020c-field-invalid'));
+            }
+
+            function markInvalidFilter(targetEl, msg) {
+                clearInvalidFilters();
+                if (window.ButtonRole && typeof window.ButtonRole.setSearchState === 'function') {
+                    window.ButtonRole.setSearchState(pane, false);
+                }
+                if (typeof showToast === 'function') showToast(msg, 'warning');
+                if (!targetEl) return false;
+
+                let focusEl = targetEl;
+                if (targetEl.tagName === 'SELECT') {
+                    const customBtn = targetEl.parentElement && targetEl.parentElement.querySelector('.dddw-select-btn');
+                    if (customBtn) focusEl = customBtn;
+                }
+                focusEl.classList.add('ja020c-field-invalid');
+                setTimeout(function () {
+                    if (typeof focusEl.focus === 'function') focusEl.focus();
+                }, 0);
+
+                const cleanup = function () {
+                    focusEl.classList.remove('ja020c-field-invalid');
+                };
+                targetEl.addEventListener('change', cleanup, { once: true });
+                targetEl.addEventListener('input', cleanup, { once: true });
+                if (focusEl !== targetEl) {
+                    focusEl.addEventListener('click', cleanup, { once: true });
+                }
+                return false;
+            }
+
+            function validateSearchFilters(f) {
+                clearInvalidFilters();
+                if (!f.corpGr) {
+                    if (window.ButtonRole && typeof window.ButtonRole.setSearchState === 'function') {
+                        window.ButtonRole.setSearchState(pane, false);
+                    }
+                    if (typeof showToast === 'function') showToast('회사그룹 정보를 확인하십시오.', 'warning');
+                    return false;
+                }
+                if (!f.ymd) {
+                    return markInvalidFilter(field('filterYmd'), '영업일자를 입력/선택하십시오.');
+                }
+                if (!f.dddw) {
+                    return markInvalidFilter(field('filterDddw'), '거래코드를 선택하십시오.');
+                }
+                if (!f.baedGisanYmd) {
+                    return markInvalidFilter(field('filterBaedGisanYmd'), '지급기준일자를 입력/선택하십시오.');
+                }
+                return true;
+            }
+
             // 조회 실행 (w_ja020c.srw wue_retrieve)
             async function loadData(filterOverride) {
                 if (saving) {
@@ -690,8 +749,7 @@
                     return;
                 }
                 const f = filterOverride || currentFilters();
-                if (!f.corpGr || !f.ymd || !f.dddw) {
-                    if (typeof showToast === 'function') showToast('회사그룹, 영업일자, 거래코드를 확인하십시오.', 'warning');
+                if (!validateSearchFilters(f)) {
                     return;
                 }
 

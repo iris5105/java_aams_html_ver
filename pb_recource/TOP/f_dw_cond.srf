@@ -1,0 +1,451 @@
+﻿global type f_dw_cond from function_object
+end type
+
+forward prototypes
+global subroutine f_dw_cond (datawindow dw, string arg_dataobject, string arg_title, integer arg_dddw_position, integer arg_dddw_width, integer arg_dddw_width2, integer arg_dddw_width3, integer arg_rcd_width)
+end prototypes
+
+global subroutine f_dw_cond (datawindow dw, string arg_dataobject, string arg_title, integer arg_dddw_position, integer arg_dddw_width, integer arg_dddw_width2, integer arg_dddw_width3, integer arg_rcd_width);// ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// global subroutine f_dw_cond (datawindow dw, string arg_dataobject, string arg_title, integer arg_dddw_position, integer arg_dddw_width, integer arg_dddw_width2, integer arg_dddw_width3, integer arg_rcd_width)
+// ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+LONG  ll_col, ll_start, ll_pos, ll_i, ll_j, ll_k, ll_p, ll_count, ll_groups, ll_tag, ll_shift, ll_delta, ll_width, ll_add, ll_x, ll_right, ll_group_right, ll_role
+LONG  la_base[], la_group[], la_role[], la_width[], la_new_width[4]
+LONG  la_first[5], la_last[5], la_input[5], la_title_width[5]
+
+BOOLEAN  la_active[5], la_exists[]
+
+STRING   ls_name, ls_value, ls_text, ls_char, ls_modify, ls_error, ls_visible, ls_default, ls_expression, ls_prefix
+STRING   la_title[5], la_name[], la_attr[4], la_value[4], la_visible[]
+
+FOR ll_i = 1 TO 5
+   la_title  [ll_i]  = ""
+   la_active [ll_i]  = TRUE
+NEXT
+ll_col    = 0
+ll_start  = 1
+
+DO WHILE TRUE
+   ll_col  = ll_col + 1
+   IF ll_col > 5 THEN RETURN
+   ll_pos  = POS (arg_title, '@', ll_start)
+   IF ll_pos=0 Then
+      la_title [ll_col]  = TRIM (Mid(arg_title, ll_start))
+      EXIT
+   END IF
+   la_title [ll_col]  = TRIM (Mid(arg_title, ll_start, ll_pos - ll_start))
+   ll_start  = ll_pos + 1
+LOOP
+
+IF la_title[1] = "" THEN RETURN
+
+la_new_width [1]  = arg_dddw_width
+la_new_width [2]  = arg_dddw_width2
+la_new_width [3]  = arg_dddw_width3
+la_new_width [4]  = arg_rcd_width
+// Width roles: -1=title, -2=code's trailing controls, 0=fixed, 1..4=argument width.
+CHOOSE CASE arg_dataobject
+   CASE 'dc_2ymd_dddw'
+      la_name    = {'ymd1_t', 'ymd1', 'p_dd_ymd1', 'p_disabled_dd_ymd1', 'ymd2_t', 'ymd2', 'p_dd_ymd2', 'p_disabled_dd_ymd2', 'dddw_t', 'dddw'}
+      la_base    = {78, 357, 731, 731, 923, 1202, 1577, 1577, 3127, 3401}
+      la_role    = {-1, 0, 0, 0, -1, 0, 0, 0, -1, 1}
+      la_group   = {1, 1, 1, 1, 2, 2, 2, 2, 3, 3}
+      ll_groups  = 3
+      ll_tag     = 4165
+      la_active [3]  = (ll_col >= 3)
+      IF ll_col<3 THEN ll_tag = 3163
+   CASE 'dc_xx_ymd'
+      IF arg_dddw_position=1 Then
+         la_name    = {'rcd_t', 'rcd', 'p_xx_rcd', 'p_disabled_xx_rcd', 'xx_rcd', 'ymd_t', 'ymd', 'p_dd_ymd', 'p_disabled_dd_ymd'}
+         la_base    = {78, 357, 782, 782, 891, 2011, 2290, 2693, 2693}
+         la_role    = {-1, 4, -2, -2, -2, -1, 0, 0, 0}
+         la_group   = {1, 1, 1, 1, 1, 2, 2, 2, 2}
+         ll_groups  = 2
+         ll_tag     = 2903
+      ELSE
+         la_name    = {'ymd_t', 'ymd', 'p_dd_ymd', 'p_disabled_dd_ymd', 'rcd_t', 'rcd', 'p_xx_rcd', 'p_disabled_xx_rcd', 'xx_rcd'}
+         la_base    = {78, 357, 759, 759, 965, 1243, 1669, 1669, 1778}
+         la_role    = {-1, 0, 0, 0, -1, 4, -2, -2, -2}
+         la_group   = {1, 1, 1, 1, 2, 2, 2, 2, 2}
+         ll_groups  = 2
+         ll_tag     = 2903
+      END IF
+   CASE 'dc_ymd'
+      la_name    = {'ymd_t', 'ymd', 'p_dd_ymd', 'p_disabled_dd_ymd'}
+      la_base    = {78, 357, 759, 759}
+      la_role    = {-1, 0, 0, 0}
+      la_group   = {1, 1, 1, 1}
+      ll_groups  = 1
+      ll_tag     = 978
+   CASE 'dc_ymd_dddw'
+      IF arg_dddw_position=1 OR ll_col=1 Then
+         la_name    = {'dddw_t', 'dddw', 'ymd_t', 'ymd', 'p_dd_ymd', 'p_disabled_dd_ymd'}
+         la_base    = {78, 357, 1138, 1417, 1819, 1819}
+         la_role    = {-1, 1, -1, 0, 0, 0}
+         la_group   = {1, 1, 2, 2, 2, 2}
+         ll_groups  = 2
+         ll_tag     = 2066
+         la_active [2]  = (ll_col >= 2)
+         IF ll_col=1 THEN ll_tag = 1138
+      ELSE
+         la_name    = {'ymd_t', 'ymd', 'p_dd_ymd', 'p_disabled_dd_ymd', 'dddw_t', 'dddw'}
+         la_base    = {78, 357, 759, 759, 997, 1275}
+         la_role    = {-1, 0, 0, 0, -1, 1}
+         la_group   = {1, 1, 1, 1, 2, 2}
+         ll_groups  = 2
+         ll_tag     = 2066
+      END IF
+   CASE 'dc_ymd_dddw2'
+      IF arg_dddw_position=1 Then
+         la_name    = {'dddw_t', 'dddw', 'ymd_t', 'ymd', 'p_dd_ymd', 'p_disabled_dd_ymd', 'dddw2_t', 'dddw2'}
+         la_base    = {78, 357, 1143, 1422, 1819, 1819, 2062, 2341}
+         la_role    = {-1, 1, -1, 0, 0, 0, -1, 2}
+         la_group   = {1, 1, 2, 2, 2, 2, 3, 3}
+         ll_groups  = 3
+         ll_tag     = 3209
+      ELSE
+         la_name    = {'ymd_t', 'ymd', 'p_dd_ymd', 'p_disabled_dd_ymd', 'dddw_t', 'dddw', 'dddw2_t', 'dddw2'}
+         la_base    = {78, 357, 759, 759, 997, 1275, 2062, 2341}
+         la_role    = {-1, 0, 0, 0, -1, 1, -1, 2}
+         la_group   = {1, 1, 1, 1, 2, 2, 3, 3}
+         ll_groups  = 3
+         ll_tag     = 3209
+      END IF
+   CASE 'dc_ymd_dddw3'
+      IF arg_dddw_position=1 Then
+         la_name    = {'dddw_t', 'dddw', 'ymd_t', 'ymd', 'p_dd_ymd', 'p_disabled_dd_ymd', 'dddw2_t', 'dddw2', 'dddw3_t', 'dddw3'}
+         la_base    = {78, 357, 1143, 1422, 1819, 1819, 2062, 2341, 3145, 3424}
+         la_role    = {-1, 1, -1, 0, 0, 0, -1, 2, -1, 3}
+         la_group   = {1, 1, 2, 2, 2, 2, 3, 3, 4, 4}
+         ll_groups  = 4
+         ll_tag     = 4247
+      ELSE
+         la_name    = {'ymd_t', 'ymd', 'p_dd_ymd', 'p_disabled_dd_ymd', 'dddw_t', 'dddw', 'dddw2_t', 'dddw2', 'dddw3_t', 'dddw3'}
+         la_base    = {78, 357, 759, 759, 997, 1275, 2062, 2341, 3145, 3424}
+         la_role    = {-1, 0, 0, 0, -1, 1, -1, 2, -1, 3}
+         la_group   = {1, 1, 1, 1, 2, 2, 3, 3, 4, 4}
+         ll_groups  = 4
+         ll_tag     = 4247
+      END IF
+   CASE 'dc_ymd_dddw3_xx'
+      IF arg_dddw_position=1 Then
+         la_name    = {'dddw_t', 'dddw', 'ymd_t', 'ymd', 'p_dd_ymd', 'p_disabled_dd_ymd', 'rcd_t', 'rcd', 'p_xx_rcd', 'p_disabled_xx_rcd', 'xx_rcd', 'dddw2_t', 'dddw2', 'dddw3_t', 'dddw3'}
+         la_base    = {78, 357, 1138, 1407, 1819, 1819, 2066, 2345, 2775, 2775, 2889, 4037, 4315, 5097, 5376}
+         la_role    = {-1, 1, -1, 0, 0, 0, -1, 4, -2, -2, -2, -1, 2, -1, 3}
+         la_group   = {1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 4, 4, 5, 5}
+         ll_groups  = 5
+         ll_tag     = 6126
+         la_active [5]  = (ll_col >= 5)
+         IF ll_col<5 THEN ll_tag = 5078
+      ELSE
+         la_name    = {'ymd_t', 'ymd', 'p_dd_ymd', 'p_disabled_dd_ymd', 'dddw_t', 'dddw', 'rcd_t', 'rcd', 'p_xx_rcd', 'p_disabled_xx_rcd', 'xx_rcd', 'dddw2_t', 'dddw2', 'dddw3_t', 'dddw3'}
+         la_base    = {78, 357, 759, 759, 997, 1275, 2066, 2345, 2775, 2775, 2889, 4037, 4315, 5097, 5376}
+         la_role    = {-1, 0, 0, 0, -1, 1, -1, 4, -2, -2, -2, -1, 2, -1, 3}
+         la_group   = {1, 1, 1, 1, 2, 2, 3, 3, 3, 3, 3, 4, 4, 5, 5}
+         ll_groups  = 5
+         ll_tag     = 6126
+         la_active [5]  = (ll_col >= 5)
+         IF ll_col<5 THEN ll_tag = 5078
+      END IF
+   CASE 'dc_ymd_dddw_xx'
+      la_name    = {'ymd_t', 'ymd', 'p_dd_ymd', 'p_disabled_dd_ymd', 'dddw_t', 'dddw', 'rcd_t', 'rcd', 'p_xx_rcd', 'p_disabled_xx_rcd', 'xx_rcd'}
+      la_base    = {78, 357, 759, 759, 997, 1275, 2066, 2345, 2775, 2775, 2899}
+      la_role    = {-1, 0, 0, 0, -1, 1, -1, 4, -2, -2, -2}
+      la_group   = {1, 1, 1, 1, 2, 2, 3, 3, 3, 3, 3}
+      ll_groups  = 3
+      ll_tag     = 4046
+   CASE 'dc_ftymd'
+      la_name    = {'ymd_t', 'fymd', 'tymd', 'p_d2_fymd__tymd', 'p_disabled_d2_fymd__tymd'}
+      la_base    = {78, 357, 741, 1120, 1120}
+      la_role    = {-1, 0, 0, 0, 0}
+      la_group   = {1, 1, 1, 1, 1}
+      ll_groups  = 1
+      ll_tag     = 1349
+   CASE 'dc_ftymd_dddw'
+      IF arg_dddw_position=1 Then
+         la_name    = {'dddw_t', 'dddw', 'ymd_t', 'fymd', 'tymd', 'p_d2_fymd__tymd', 'p_disabled_d2_fymd__tymd'}
+         la_base    = {78, 357, 1147, 1426, 1810, 2190, 2190}
+         la_role    = {-1, 1, -1, 0, 0, 0, 0}
+         la_group   = {1, 1, 2, 2, 2, 2, 2}
+         ll_groups  = 2
+         ll_tag     = 2469
+      ELSE
+         la_name    = {'ymd_t', 'fymd', 'tymd', 'p_d2_fymd__tymd', 'p_disabled_d2_fymd__tymd', 'dddw_t', 'dddw'}
+         la_base    = {78, 357, 741, 1120, 1120, 1353, 1632}
+         la_role    = {-1, 0, 0, 0, 0, -1, 1}
+         la_group   = {1, 1, 1, 1, 1, 2, 2}
+         ll_groups  = 2
+         ll_tag     = 2469
+      END IF
+   CASE 'dc_ftymd_dddw2'
+      IF arg_dddw_position=1 Then
+         la_name    = {'dddw_t', 'dddw', 'ymd_t', 'fymd', 'tymd', 'p_d2_fymd__tymd', 'p_disabled_d2_fymd__tymd', 'p_dd_fymd', 'p_disabled_dd_fymd', 'dddw2_t', 'dddw2'}
+         la_base    = {78, 357, 1166, 1445, 1829, 2208, 2208, 1829, 1829, 2432, 2711}
+         la_role    = {-1, 1, -1, 0, 0, 0, 0, 0, 0, -1, 2}
+         la_group   = {1, 1, 2, 2, 2, 2, 2, 2, 2, 3, 3}
+         ll_groups  = 3
+         ll_tag     = 3461
+      ELSE
+         la_name    = {'ymd_t', 'fymd', 'tymd', 'p_d2_fymd__tymd', 'p_disabled_d2_fymd__tymd', 'p_dd_fymd', 'p_disabled_dd_fymd', 'dddw_t', 'dddw', 'dddw2_t', 'dddw2'}
+         la_base    = {78, 357, 741, 1120, 1120, 741, 741, 1349, 1627, 2432, 2711}
+         la_role    = {-1, 0, 0, 0, 0, 0, 0, -1, 1, -1, 2}
+         la_group   = {1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 3}
+         ll_groups  = 3
+         ll_tag     = 3461
+      END IF
+   CASE 'dc_ftymd_dddw3'
+      IF arg_dddw_position=1 Then
+         la_name    = {'dddw_t', 'dddw', 'ymd_t', 'fymd', 'tymd', 'p_d2_fymd__tymd', 'p_disabled_d2_fymd__tymd', 'p_dd_fymd', 'p_disabled_dd_fymd', 'dddw2_t', 'dddw2', 'dddw3_t', 'dddw3'}
+         la_base    = {78, 357, 1166, 1445, 1829, 2208, 2208, 1829, 1829, 2432, 2711, 3502, 3781}
+         la_role    = {-1, 1, -1, 0, 0, 0, 0, 0, 0, -1, 2, -1, 3}
+         la_group   = {1, 1, 2, 2, 2, 2, 2, 2, 2, 3, 3, 4, 4}
+         ll_groups  = 4
+         ll_tag     = 4530
+      ELSE
+         la_name    = {'ymd_t', 'fymd', 'tymd', 'p_d2_fymd__tymd', 'p_disabled_d2_fymd__tymd', 'p_dd_fymd', 'p_disabled_dd_fymd', 'dddw_t', 'dddw', 'dddw2_t', 'dddw2', 'dddw3_t', 'dddw3'}
+         la_base    = {78, 357, 741, 1120, 1120, 741, 741, 1349, 1627, 2432, 2711, 3502, 3781}
+         la_role    = {-1, 0, 0, 0, 0, 0, 0, -1, 1, -1, 2, -1, 3}
+         la_group   = {1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 3, 4, 4}
+         ll_groups  = 4
+         ll_tag     = 4530
+      END IF
+   CASE 'dc_ftymd_dddw_xx'
+      la_name    = {'ymd_t', 'fymd', 'tymd', 'p_d2_fymd__tymd', 'p_disabled_d2_fymd__tymd', 'dddw_t', 'dddw', 'rcd_t', 'rcd', 'p_xx_rcd', 'p_disabled_xx_rcd', 'xx_rcd'}
+      la_base    = {78, 357, 741, 1120, 1120, 1349, 1627, 2409, 2688, 3118, 3118, 3227}
+      la_role    = {-1, 0, 0, 0, 0, -1, 1, -1, 4, -2, -2, -2}
+      la_group   = {1, 1, 1, 1, 1, 2, 2, 3, 3, 3, 3, 3}
+      ll_groups  = 3
+      ll_tag     = 4329
+   CASE 'dc_xx_ftymd'
+      IF arg_dddw_position=1 Then
+         la_name    = {'rcd_t', 'rcd', 'p_xx_rcd', 'p_disabled_xx_rcd', 'xx_rcd', 'ymd_t', 'fymd', 'tymd', 'p_d2_fymd__tymd', 'p_disabled_d2_fymd__tymd'}
+         la_base    = {78, 357, 786, 786, 896, 2039, 2318, 2697, 3077, 3077}
+         la_role    = {-1, 4, -2, -2, -2, -1, 0, 0, 0, 0}
+         la_group   = {1, 1, 1, 1, 1, 2, 2, 2, 2, 2}
+         ll_groups  = 2
+         ll_tag     = 3314
+      ELSE
+         la_name    = {'ymd_t', 'fymd', 'tymd', 'p_d2_fymd__tymd', 'p_disabled_d2_fymd__tymd', 'rcd_t', 'rcd', 'p_xx_rcd', 'p_disabled_xx_rcd', 'xx_rcd'}
+         la_base    = {78, 357, 736, 1115, 1115, 1362, 1641, 2071, 2071, 2181}
+         la_role    = {-1, 0, 0, 0, 0, -1, 4, -2, -2, -2}
+         la_group   = {1, 1, 1, 1, 1, 2, 2, 2, 2, 2}
+         ll_groups  = 2
+         ll_tag     = 3314
+      END IF
+   CASE 'dc_dddw_ym'
+      IF arg_dddw_position=1 Then
+         la_name    = {'dddw_t', 'dddw', 'ym_t', 'ym', 'p_mm_ym', 'p_disabled_mm_ym'}
+         la_base    = {78, 357, 1074, 1353, 1746, 1746}
+         la_role    = {-1, 1, -1, 0, 0, 0}
+         la_group   = {1, 1, 2, 2, 2, 2}
+         ll_groups  = 2
+         ll_tag     = 1943
+         la_active [2]  = (ll_col >= 2)
+         IF ll_col = 1 THEN ll_tag = 2469
+      ELSE
+         la_name    = {'ym_t', 'ym', 'p_mm_ym', 'p_disabled_mm_ym', 'dddw_t', 'dddw'}
+         la_base    = {78, 357, 754, 754, 933, 1211}
+         la_role    = {-1, 0, 0, 0, -1, 1}
+         la_group   = {1, 1, 1, 1, 2, 2}
+         ll_groups  = 2
+         ll_tag     = 1943
+         la_active [2]  = (ll_col >= 2)
+         IF ll_col = 1 THEN ll_tag = 2336
+      END IF
+   CASE 'dc_ftmm'
+      la_name    = {'ym_t', 'fr_ym', 'p_mm_fr_ym', 'p_disabled_fr_ym', 'to_ym', 'p_mm_to_ym', 'p_disabled_to_ym'}
+      la_base    = {78, 357, 686, 686, 823, 1152, 1152}
+      la_role    = {-1, 0, 0, 0, 0, 0, 0}
+      la_group   = {1, 1, 1, 1, 1, 1, 1}
+      ll_groups  = 1
+      ll_tag     = 1349
+   CASE 'dc_ftmm_dddw2'
+      la_name    = {'ym_t', 'fr_ym', 'p_mm_fr_ym', 'p_disabled_mm_fr_ym', 'to_ym', 'p_mm_to_ym', 'p_disabled_mm_to_ym', 'dddw_t', 'dddw', 'dddw2_t', 'dddw2'}
+      la_base    = {78, 357, 686, 686, 823, 1152, 1152, 1349, 1627, 2382, 2665}
+      la_role    = {-1, 0, 0, 0, 0, 0, 0, -1, 1, -1, 2}
+      la_group   = {1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 3}
+      ll_groups  = 3
+      ll_tag     = 3415
+      la_active [3]  = (ll_col >= 3)
+      IF ll_col < 3 THEN ll_tag = 2382
+   CASE 'dc_ym_dddw3'
+      IF arg_dddw_position=1 Then
+         la_name    = {'dddw_t', 'dddw', 'ym_t', 'ym', 'p_mm_ym', 'p_disabled_mm_ym', 'dddw2_t', 'dddw2', 'dddw3_t', 'dddw3'}
+         la_base    = {78, 357, 1138, 1417, 1819, 1819, 2062, 2341, 3146, 3424}
+         la_role    = {-1, 1, -1, 0, 0, 0, -1, 2, -1, 3}
+         la_group   = {1, 1, 2, 2, 2, 2, 3, 3, 4, 4}
+         ll_groups  = 4
+         ll_tag     = 4247
+         la_active [4]  = (ll_col >= 4)
+         IF ll_col < 4 THEN ll_tag = 3103
+      ELSE
+         la_name    = {'ym_t', 'ym', 'p_mm_ym', 'p_disabled_mm_ym', 'dddw_t', 'dddw', 'dddw2_t', 'dddw2', 'dddw3_t', 'dddw3'}
+         la_base    = {78, 357, 759, 759, 997, 1275, 2062, 2341, 3146, 3424}
+         la_role    = {-1, 0, 0, 0, -1, 1, -1, 2, -1, 3}
+         la_group   = {1, 1, 1, 1, 2, 2, 3, 3, 4, 4}
+         ll_groups  = 4
+         ll_tag     = 4247
+         la_active [4]  = (ll_col >= 4)
+         IF ll_col < 4 THEN ll_tag = 3103
+      END IF
+   CASE 'dc_yyyy'
+      la_name    = {'yyyy_t', 'yyyy'}
+      la_base    = {78, 357}
+      la_role    = {-1, 0}
+      la_group   = {1, 1}
+      ll_groups  = 1
+      ll_tag     = 718
+   CASE 'dc_yyyy_dddw2'
+      la_name    = {'yyyy_t', 'yyyy', 'dddw_t', 'dddw', 'dddw2_t', 'dddw2'}
+      la_base    = {78, 357, 718, 997, 1792, 2071}
+      la_role    = {-1, 0, -1, 1, -1, 2}
+      la_group   = {1, 1, 2, 2, 3, 3}
+      ll_groups  = 3
+      ll_tag     = 2821
+      la_active [3]  = (ll_col >= 3)
+      IF ll_col < 3 THEN ll_tag = 1792
+   CASE ELSE
+      RETURN
+END CHOOSE
+
+// 선택된 조건 개수만큼 조건명 폭을 한 번 계산합니다.
+FOR ll_i = 1 TO ll_groups
+   la_title_width [ll_i]  = MAX (256, LenA(la_title[ll_i]) * 32)
+NEXT
+la_title_width [1]  = MAX (350, la_title_width[1])
+
+// Validate controls and cache widths before changing the DataWindow.
+ll_count  = UpperBound (la_name)
+FOR ll_j = 1 TO ll_count
+   ls_name   = la_name [ll_j]
+   ls_value  = dw.DESCRIBE (ls_name + '.Width')
+   la_exists [ll_j]  = IsNumber (ls_value)
+   IF NOT la_exists[ll_j] Then
+      // Some period DataWindows have only the combined calendar button.
+      IF ls_name<>'p_dd_fymd' And ls_name<>'p_disabled_dd_fymd' Then
+         MESSAGEBOX ('조회조건 배치', arg_dataobject + ': ' + ls_name + ' 객체/Width 확인 필요')
+         RETURN
+      END IF
+   ELSE
+      la_width   [ll_j]  = LONG (ls_value)
+      la_visible [ll_j]  = dw.DESCRIBE (ls_name + '.Visible')
+      ls_visible  = la_visible [ll_j]
+
+      IF Left(ls_visible, 1)='~"' AND Right(ls_visible, 1)='~"' THEN la_visible [ll_j]  = Mid (ls_visible, 2, Len(ls_visible) - 2)
+
+      IF la_visible[ll_j]='!' OR la_visible[ll_j]='?' Then
+         MESSAGEBOX ('조회조건 배치', arg_dataobject + ': ' + ls_name + ' Visible 확인 필요')
+         RETURN
+      END IF
+   END IF
+
+   ll_i     = la_group [ll_j]
+   ll_role  = la_role [ll_j]
+
+   IF la_first[ll_i] = 0 THEN la_first[ll_i] = ll_j
+   la_last [ll_i]  = ll_j
+   IF ll_role = -1 THEN la_input[ll_i] = la_base[ll_j + 1]
+   IF la_active[ll_i] And ll_role>0 Then
+      IF IsNull(la_new_width[ll_role]) THEN RETURN
+      IF la_new_width[ll_role] <= 0    THEN RETURN
+   END IF
+NEXT
+
+ll_shift   = 0
+ll_right   = 0
+ls_modify  = ""
+ls_prefix  = 'If(1=0,('
+la_attr [1]  = '.X'
+la_attr [2]  = '.Width'
+la_attr [3]  = '.Text'
+la_attr [4]  = '.Visible'
+
+FOR ll_i = 1 TO ll_groups
+   ll_width  = la_title_width [ll_i]
+   ll_delta  = ll_width - 256
+   // A blank additional title keeps its input, 23 PB units after the previous group.
+   IF la_title[ll_i] = "" THEN ll_delta = ll_right + 23 - la_input[ll_i] - ll_shift
+
+   ll_add          = 0
+   ll_group_right  = ll_right
+   FOR ll_j = la_first [ll_i] TO la_last [ll_i]
+      IF NOT la_exists[ll_j] THEN CONTINUE
+      ls_name  = la_name [ll_j]
+      ll_role  = la_role [ll_j]
+      FOR ll_k = 1 TO 4
+         la_value [ll_k]  = ""
+      NEXT
+      ll_x  = la_base [ll_j] + ll_shift
+      IF ll_role <> -1 THEN ll_x = ll_x + ll_delta
+      IF ll_role = -2  THEN ll_x = ll_x + ll_add
+      IF ll_role>0 Then
+         ll_width  = la_new_width [ll_role]
+         IF ll_role=4 Then
+            ll_add  = ll_width - 402
+         ELSE
+            ll_add  = ll_width - 649
+         END IF
+         la_value [2]  = string (ll_width)
+      ELSE
+         ll_width  = la_width [ll_j]
+      END IF
+      IF ll_role=-1 Then
+         ll_width  = la_title_width [ll_i]
+         la_value [2]  = string (ll_width)
+         la_value [3]  = la_title [ll_i]
+         la_value [4]  = '0'
+         IF la_active[ll_i] AND la_title[ll_i] <> "" THEN la_value[4] = '1'
+      ELSE
+         ll_group_right  = MAX (ll_group_right, ll_x + ll_width)
+         // Temporarily gate Visible without losing its existing p_visible expression.
+         ls_visible  = la_visible [ll_j]
+         ll_pos      = POS (ls_visible, '~t')
+         IF ll_pos>0 Then
+            ls_default     = Left (ls_visible, ll_pos - 1)
+            ls_expression  = Mid (ls_visible, ll_pos + 1)
+         ELSE
+            ls_default     = ls_visible
+            ls_expression  = ls_visible
+         END IF
+         IF Left(ls_expression, Len(ls_prefix))=ls_prefix And Right(ls_expression, 4)='),0)' Then
+            ls_expression  = Mid (ls_expression, Len(ls_prefix) + 1, Len(ls_expression) - Len(ls_prefix) - 4)
+            la_value [4]  = ls_default + '~t' + ls_expression
+         END IF
+         IF NOT la_active[ll_i] Then
+            la_value [4]  = ls_default + '~t' + ls_prefix + ls_expression + '),0)'
+         END IF
+      END IF
+      ll_x  = PixelsToUnits (UnitsToPixels(ll_x, XUnitsToPixels!), XPixelsToUnits!)
+      la_value [1]  = string (ll_x)
+      FOR ll_k = 1 TO 4
+         // Empty title text must also clear the old caption.
+         IF la_value[ll_k]<>"" OR (ll_k=3 And ll_role=-1) Then
+            IF ll_k <= 2 Then
+               // X/Width는 숫자이므로 문자별 이스케이프 검사를 생략합니다.
+               ls_text  = la_value [ll_k]
+            ELSE
+               ls_text  = ""
+               FOR ll_p = 1 TO Len (la_value[ll_k])
+                  ls_char  = Mid (la_value[ll_k], ll_p, 1)
+                  CHOOSE CASE ls_char
+                     CASE "~~", "'", '~"'
+                        ls_text  = ls_text + "~~" + ls_char
+                     CASE ELSE
+                        ls_text  = ls_text + ls_char
+                  END CHOOSE
+               NEXT
+            END IF
+            ls_modify  = ls_modify + ls_name + la_attr [ll_k] + "='" + ls_text + "' "
+         END IF
+      NEXT
+   NEXT
+   IF la_active[ll_i] Then
+      ll_shift  = ll_shift + ll_delta + ll_add
+      ll_right  = ll_group_right
+   END IF
+NEXT
+ll_x       = PixelsToUnits (UnitsToPixels(ll_tag + ll_shift, XUnitsToPixels!), XPixelsToUnits!)
+ls_modify  = ls_modify + 'tag_text.X=' + string (ll_x)
+ls_error   = dw.Modify (ls_modify)
+IF ls_error <> "" THEN MESSAGEBOX('조회조건 배치', arg_dataobject + '~r~n' + ls_error)
+end subroutine
+

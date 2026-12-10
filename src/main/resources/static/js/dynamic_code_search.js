@@ -227,6 +227,10 @@ window.DynamicCodeSearch = (function() {
 
     function openModal(modalOptions) {
         if (!modalOptions) modalOptions = {};
+        if (typeof window._aamsCodeResolveOnly === "function") {
+            window._aamsCodeResolveOnly(modalOptions);
+            return;
+        }
         if (isSummaryTrigger(modalOptions)) {
             return;
         }
@@ -835,9 +839,71 @@ window.DynamicCodeSearch = (function() {
             });
     });
 
+    function resolveCodeForCell(cell, openSearchFn) {
+        if (!cell || typeof openSearchFn !== "function") return;
+        if (cell._aamsResolvingCode) return;
+
+        let capturedOpts = null;
+        const prevHook = window._aamsCodeResolveOnly;
+        window._aamsCodeResolveOnly = function(opts) {
+            capturedOpts = opts;
+        };
+        try {
+            const fakeEvent = { stopPropagation: function() {}, preventDefault: function() {} };
+            openSearchFn(fakeEvent, cell);
+        } catch (err) {
+            console.warn("resolveCodeForCell capture error:", err);
+        } finally {
+            window._aamsCodeResolveOnly = prevHook;
+        }
+
+        if (!capturedOpts || typeof capturedOpts.onSelect !== "function") return;
+
+        const typedCode = (cell.getValue() != null ? String(cell.getValue()) : "").trim();
+        if (!typedCode) {
+            cell._aamsResolvingCode = true;
+            try {
+                capturedOpts.onSelect("", "", null);
+            } finally {
+                cell._aamsResolvingCode = false;
+            }
+            return;
+        }
+
+        const columnNm = capturedOpts.columnNm || "rcd";
+        const seq = capturedOpts.seq || 1;
+        const corpGr = capturedOpts.corpGr || resolveCorpGr();
+        const addWhere = typeof capturedOpts.addWhere === "function" ? capturedOpts.addWhere() : (capturedOpts.addWhere || "");
+
+        let url = `/api/common/code-search/get?columnNm=${encodeURIComponent(columnNm)}&seq=${seq}&corpGr=${encodeURIComponent(corpGr)}&code=${encodeURIComponent(typedCode)}`;
+        if (addWhere) {
+            url += `&addWhere=${encodeURIComponent(addWhere)}`;
+        }
+
+        fetch(url)
+            .then(res => res.json())
+            .then(data => {
+                if (data && data.code) {
+                    cell._aamsResolvingCode = true;
+                    try {
+                        capturedOpts.onSelect(data.code, data.codeName || "", data);
+                    } finally {
+                        cell._aamsResolvingCode = false;
+                    }
+                } else {
+                    const modalOpts = Object.assign({}, capturedOpts, { initialKeyword: typedCode });
+                    openModal(modalOpts);
+                }
+            })
+            .catch(err => {
+                console.error("DynamicCodeSearch resolveCodeForCell error:", err);
+            });
+    }
+
     return {
         bind: bind,
         openModal: openModal,
-        closeModal: closeModal
+        closeModal: closeModal,
+        resolveCodeForCell: resolveCodeForCell
     };
 })();

@@ -1,0 +1,22 @@
+package com.kfp.aams.domain.codemanagement.entity;
+
+import lombok.AllArgsConstructor;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import java.io.Serializable;
+import java.math.BigDecimal;
+
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@EqualsAndHashCode
+public class Szx0suId implements Serializable {
+    private String corpGr;
+    private String trCoCd;
+    private BigDecimal fromChgylGa;
+    private BigDecimal toChgylGa;
+}
