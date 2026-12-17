@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.kfp.aams.domain.dailyadvisory.mapper.Ja010eMapper">
+
+    <!-- Select Stock Trading Load List (d_ja010e1.srd / SJT1JG + SZM0IA + SJM0JJ) -->
+    <select id="selectJa010eList" resultType="com.kfp.aams.domain.dailyadvisory.dto.Ja010eDto">
+        SELECT t1.corp_gr                         AS corpGr
+             , t1.tr_ymd                          AS trYmd
+             , t1.tr_cd                           AS trCd
+             , t1.tr_co_cd                        AS trCoCd
+             , t1.offer_no                        AS offerNo
+             , t1.enc_acct_no                     AS encAcctNo
+             , t1.jm_cd                           AS jmCd
+             , t1.koscom_cd                       AS koscomCd
+             , t1.tr_jusu                         AS trJusu
+             , t1.tr_aek                          AS trAek
+             , t1.fund_cd                         AS fundCd
+             , ia.fund_nm                         AS fundNm
+             , jj.jj_nm                           AS jjNm
+             , t1.danc_gb                         AS dancGb
+             , t1.susu                            AS susu
+             , t1.tax                             AS tax
+             , t1.sudo_ymd                        AS sudoYmd
+             , TO_DECRYPTS (t1.enc_acct_no)       AS acctNo
+             , t1.load_time                       AS loadTime
+             , 1                                  AS pVisible
+             , CASE WHEN NVL(t1.tr_jusu, 0) != 0 THEN TRUNC(t1.tr_aek / t1.tr_jusu) ELSE 0 END AS danga
+          FROM SJT1JG t1
+          LEFT OUTER JOIN szm0ia ia  ON ia.corp_gr = t1.corp_gr
+                                    AND ia.fund_cd = t1.fund_cd
+          LEFT OUTER JOIN sjm0jj jj  ON jj.jm_cd = t1.jm_cd
+         WHERE t1.corp_gr  = #{corpGr}
+           AND TRUNC(t1.tr_ymd) = #{trYmd}
+           <if test="trCoCd != null">
+               AND t1.tr_co_cd = #{trCoCd}
+           </if>
+         ORDER BY t1.fund_cd, t1.tr_cd, t1.offer_no
+    </select>
+
+    <!-- Available Dates for Calendar Highlighting (w_ja010e.srw / dw_c::ue_getdate / SJT1JG) -->
+    <select id="selectJa010eDates" resultType="string">
+        SELECT DISTINCT TO_CHAR(t1.tr_ymd, 'YYYY-MM-DD') AS trYmd
+          FROM SJT1JG t1
+         WHERE t1.corp_gr = #{corpGr}
+         <if test="trCoCd != null">
+           AND t1.tr_co_cd = #{trCoCd}
+         </if>
+         ORDER BY trYmd DESC
+    </select>
+
+    <!-- PB w_import_sjt1jg::wue_postopen / ids_fund -->
+    <select id="selectActiveImportFund" resultType="com.kfp.aams.domain.dailyadvisory.dto.Ja010eImportFundDto">
+        SELECT t1.fund_cd    AS fundCd
+             , t1.fund_nm    AS fundNm
+             , t1.enc_acct_no AS encAcctNo
+          FROM szm0ia t1
+         WHERE t1.corp_gr = #{corpGr}
+           AND t1.mg_cd = #{trCoCd}
+           AND t1.haeji_ymd IS NULL
+           AND REPLACE(TO_DECRYPTS(t1.enc_acct_no), '-', '') = #{acctNo}
+           AND ROWNUM = 1
+    </select>
+
+    <!-- PB wf_2203_meme / 00002: 파일명에서 추출한 계좌 뒤 6자리로 전체 계좌를 찾는다. -->
+    <select id="selectImportFundByAccountSuffix" resultType="com.kfp.aams.domain.dailyadvisory.dto.Ja010eImportFundDto">
+        SELECT t1.fund_cd                  AS fundCd
+             , t1.fund_nm                  AS fundNm
+             , t1.enc_acct_no              AS encAcctNo
+             , TO_DECRYPTS(t1.enc_acct_no) AS acctNo
+          FROM szm0ia t1
+         WHERE t1.corp_gr = #{corpGr}
+           AND REPLACE(TO_DECRYPTS(t1.enc_acct_no), '-', '') LIKE '%' || #{acctNoSuffix}
+           AND ROWNUM = 1
+    </select>
+
+    <!-- PB w_import_sjt1jg::wue_postopen / ids_jj -->
+
+
+
+</mapper>
+

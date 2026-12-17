@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<div class="view-container layout-single sjt0sc-container layout-mobile-stack-container" th:fragment="sjt0scView">
+
+    <!-- Top Action Control Bar (Row 1) -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <!-- Reusable Common Toolbar Buttons Fragment -->
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <!-- Reusable Common Breadcrumb Fragment -->
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- Filter Bar (Row 2): Rule 14 & Rule 17 - dc_ymd fragment matching dw_c in w_sjt0sc.srw -->
+    <div class="filter-bar">
+        <div class="filter-left">
+            <div th:replace="~{fragments/filter/dc_ymd :: filter(labelYmd='영업일자')}"></div>
+        </div>
+    </div>
+
+    <!-- Main Grid Section (d_sjt0sc_2402.srd / SJT0SC) -->
+    <div class="grid-section" style="flex: 1 1 auto; height: calc(100% - 90px); padding: 8px 12px; overflow: hidden; display: flex; flex-direction: column;">
+        <div class="grid-table-wrapper grid-table-wrapper--frame-owner" style="flex: 1 1 auto; height: 100%; width: 100%; border: 1px solid #cbd5e1; border-radius: 4px; overflow: hidden; background-color: #fff;">
+            <div id="sjt0sc-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+        </div>
+    </div>
+
+
+    <!-- Page Specific Script for w_sjt0sc -->
+    <script th:inline="javascript">
+        (function() {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+
+            let gridSjt0sc = null;
+            let isInitialized = false;
+            let deletedList = [];
+
+
+            // 조회일자는 common.js의 전역 헬퍼 함수(getFilterYmd) 사용
+
+            // Tabulator Formatter Utilities: common.js의 aamsNumberFormatter, aamsIntFormatter, aamsChangeFormatter 사용
+
+
+            // Cell Edit Guard (develope-guide.md Exception 1)
+            function isCellEditable(cell) {
+                const rowData = cell.getRow().getData();
+                return !!rowData.isNew;
+            }
+
+            // Columns definition based on d_sjt0sc_2402.srd
+            const columns = [
+                {
+                    title: "No.", headerSort: false,
+                    field: "fseq",
+                    formatter: "rownum",
+                    width: 60,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                },
+                {
+                    title: "당사종목코드",
+                    field: "jmCd",
+                    width: 120,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    editor: "input",
+                    editable: isCellEditable,
+                    cellClick: aamsCellEdit
+                },
+                {
+                    title: "KSD종목코드",
+                    field: "tasaFundCd",
+                    width: 120,
+                    hozAlign: "center",
+                    headerHozAlign: "center"
+                },
+                {
+                    title: "펀드(종목)명",
+                    field: "jmNm",
+                    width: 220,
+                    hozAlign: "left",
+                    headerHozAlign: "center"
+                },
+                {
+                    title: "전일기준가격",
+                    field: "junGijunGa",
+                    width: 120,
+                    hozAlign: "right",
+                    headerHozAlign: "center",
+                    formatter: aamsNumberFormatter
+                },
+                {
+                    title: "기준가격",
+                    field: "dangGijunGa",
+                    width: 120,
+                    hozAlign: "right",
+                    headerHozAlign: "center",
+                    editor: "number",
+                    formatter: aamsNumberFormatter,
+                    cellClick: aamsCellEdit,
+                    cellEdited: function(cell) {
+                        const row = cell.getRow();
+                        const data = row.getData();
+                        const dangVal = Number(data.dangGijunGa || 0);
+                        const junVal = Number(data.junGijunGa || 0);
+                        row.update({
+                            gijunGaDr: dangVal - junVal,
+                            dangGgijunGa: dangVal,
+                            loadSigaAek: null,
+                            bigo: "W_SJT0SC",
+                            rowStatus: data.isNew ? "C" : "U"
+                        });
+                    }
+                },
+
+                {
+                    title: "전일대비",
+                    field: "gijunGaDr",
+                    width: 110,
+                    hozAlign: "right",
+                    headerHozAlign: "center",
+                    formatter: aamsChangeFormatter
+                },
+                {
+                    title: "결산기준가격",
+                    field: "gyulGijunGa",
+                    width: 120,
+                    hozAlign: "right",
+                    headerHozAlign: "center",
+                    editor: "number",
+                    formatter: aamsNumberFormatter,
+                    cellClick: typeof aamsCellEdit !== 'undefined' ? aamsCellEdit : undefined,
+                    cellEdited: function(cell) {
+                        const row = cell.getRow();
+                        const data = row.getData();
+                        const gyulVal = Number(data.gyulGijunGa || 0);
+                        row.update({
+                            gyulGgijunGa: gyulVal,
+                            loadSigaAek: null,
+                            bigo: "W_SJT0SC",
+                            rowStatus: data.isNew ? "C" : "U"
+                        });
+                    }
+                },
+                {
+                    title: "이월시가평가액",
+                    field: "bfSigaAek",
+                    width: 130,
+                    hozAlign: "right",
+                    headerHozAlign: "center",
+                    formatter: aamsIntFormatter
+                },
+                {
+                    title: "입력시가평가액",
+                    field: "loadSigaAek",
+                    width: 130,
+                    hozAlign: "right",
+                    headerHozAlign: "center",
+                    editor: "number",
+                    formatter: aamsIntFormatter,
+                    cellClick: typeof aamsCellEdit !== 'undefined' ? aamsCellEdit : undefined,
+                    cellEdited: function(cell) {
+                        const row = cell.getRow();
+                        const data = row.getData();
+                        row.update({
+                            dangGijunGa: null,
+                            dangGgijunGa: null,
+                            bigo: "W_SJT0SC",
+                            rowStatus: data.isNew ? "C" : "U"
+                        });
+                    }
+                },
+                {
+                    title: "비고",
+                    field: "bigo",
+                    width: 180,
+                    hozAlign: "left",
+                    headerHozAlign: "center"
+                }
+            ];
+
+            function initGrid() {
+                const gridEl = pane ? pane.querySelector("#sjt0sc-grid") : document.getElementById("sjt0sc-grid");
+                if (!gridEl) return;
+
+                gridSjt0sc = new Tabulator(gridEl, {
+                    data: [],
+                    layout: "fitDataFill",
+                    columns: columns,
+                    height: "100%",
+                    placeholder: "조회된 펀드 기준가 데이터가 없습니다.",
+                    selectableRows: 1,
+                    editTriggerEvent: "click"
+                });
+
+                // Rule 8: Global Tabulator Row Selection Setup
+                if (typeof setupTabulatorRowSelection === 'function') {
+                    setupTabulatorRowSelection(gridSjt0sc);
+                }
+
+                // Rule 15: Select first row on data loaded
+                gridSjt0sc.on("dataLoaded", function() {
+                    const rows = gridSjt0sc.getRows();
+                    if (rows && rows.length > 0) {
+                        rows[0].select();
+                    }
+                });
+            }
+
+            function loadList() {
+                const corpGr = resolveCorpGr(pane);
+                const ymd = getFilterYmd(pane);
+                if (!corpGr) {
+                    if (typeof showToast === 'function') showToast("소속그룹을 선택해 주세요.", "warning");
+                    else alert("소속그룹을 선택해 주세요.");
+                    return;
+                }
+                if (!ymd) {
+                    if (typeof showToast === 'function') showToast("영업일자를 선택해 주세요.", "warning");
+                    else alert("영업일자를 선택해 주세요.");
+                    return;
+                }
+
+                deletedList = [];
+                const url = `/api/daily/sjt0sc/list?corpGr=${encodeURIComponent(corpGr)}&ymd=${encodeURIComponent(ymd)}`;
+                fetch(url)
+                    .then(res => res.json())
+                    .then(data => {
+                        if (gridSjt0sc) {
+                            gridSjt0sc.setData(data || []);
+                        }
+                    })
+                    .catch(err => {
+                        console.error("Error fetching sjt0sc list:", err);
+                        if (typeof showToast === 'function') showToast("조회 중 오류가 발생했습니다.", "error");
+                        else alert("조회 중 오류가 발생했습니다.");
+                    });
+            }
+
+            function doInput() {
+                if (!gridSjt0sc) return;
+                const corpGr = resolveCorpGr(pane);
+                const ymd = getFilterYmd(pane);
+                const newRow = {
+                    fseq: gridSjt0sc.getData().length + 1,
+                    corpGr: corpGr,
+                    ymd: ymd,
+                    jmCd: "",
+                    tasaFundCd: "",
+                    jmNm: "",
+                    dangGijunGa: null,
+                    junGijunGa: null,
+                    gijunGaDr: null,
+                    gyulGijunGa: null,
+                    bfSigaAek: null,
+                    loadSigaAek: null,
+                    bigo: null,
+                    isNew: true,
+                    rowStatus: "C"
+                };
+                gridSjt0sc.addRow(newRow, true).then(function(row) {
+                    row.select();
+                });
+            }
+
+            function doDelete() {
+                if (!gridSjt0sc) return;
+                const selectedRows = gridSjt0sc.getSelectedRows();
+                if (!selectedRows || selectedRows.length === 0) {
+                    if (typeof showToast === 'function') showToast("삭제할 행을 선택하세요.", "warning");
+                    else alert("삭제할 행을 선택하세요.");
+                    return;
+                }
+
+                const row = selectedRows[0];
+                const rowData = row.getData();
+                if (!confirm(`[${rowData.jmCd || '신규'}] 종목의 기준가를 삭제하시겠습니까?`)) {
+                    return;
+                }
+
+                if (!rowData.isNew && rowData.jmCd) {
+                    deletedList.push(rowData);
+                }
+                row.delete();
+            }
+
+            function doSave() {
+                if (!gridSjt0sc) return;
+                const allData = gridSjt0sc.getData();
+                const ymd = getFilterYmd(pane);
+                const corpGr = resolveCorpGr(pane);
+
+                const createdRows = allData.filter(d => d.isNew || d.rowStatus === "C");
+                const updatedRows = allData.filter(d => !d.isNew && d.rowStatus === "U");
+
+                if (createdRows.length === 0 && updatedRows.length === 0 && deletedList.length === 0) {
+                    if (typeof showToast === 'function') showToast("저장할 변경 내용이 없습니다.", "info");
+                    else alert("저장할 변경 내용이 없습니다.");
+                    return;
+                }
+
+                if (!confirm("변경 사항을 저장하시겠습니까?")) return;
+
+                const payload = {
+                    corpGr: corpGr,
+                    ymd: ymd,
+                    createdRows: createdRows,
+                    updatedRows: updatedRows,
+                    deletedRows: deletedList
+                };
+
+                fetch("/api/daily/sjt0sc/save", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload)
+                })
+                .then(res => res.json())
+                .then(res => {
+                    if (res.success) {
+                        if (typeof showToast === 'function') showToast(res.message || "저장되었습니다.", "success");
+                        else alert(res.message || "저장되었습니다.");
+                        loadList();
+                    } else {
+                        if (typeof showToast === 'function') showToast(res.message || "저장에 실패했습니다.", "error");
+                        else alert(res.message || "저장에 실패했습니다.");
+                    }
+                })
+                .catch(err => {
+                    console.error("Save error:", err);
+                    if (typeof showToast === 'function') showToast("저장 중 오류가 발생했습니다.", "error");
+                    else alert("저장 중 오류가 발생했습니다.");
+                });
+            }
+
+            // Toolbar Button Binding (Rule 9)
+            if (pane) {
+                pane.onSearch = loadList;
+                pane.onInput = doInput;
+                pane.onSave = doSave;
+                pane.onDelete = doDelete;
+                pane.onExcel = function() {
+                    if (gridSjt0sc) gridSjt0sc.download("xlsx", `펀드기준가_${getFilterYmd(pane, 'YYYYMMDD')}.xlsx`);
+                };
+                // 공통버튼 지침: 새로고침은 조회 전 초기화 상태로 되돌린다.
+                pane.onRefresh = function() {
+                    if (gridSjt0sc) gridSjt0sc.clearData();
+                    const ymdInput = pane ? pane.querySelector("#filterYmd") : document.getElementById("filterYmd");
+                    if (ymdInput) {
+                        const today = new Date();
+                        const yyyy = today.getFullYear();
+                        const mm = String(today.getMonth() + 1).padStart(2, '0');
+                        const dd = String(today.getDate()).padStart(2, '0');
+                        ymdInput.value = `${yyyy}-${mm}-${dd}`;
+                    }
+                    if (typeof showToast === "function") showToast("화면이 초기화되었습니다.", "info");
+                };
+                pane.onCorpGrChange = function(newCorpGr) {
+                };
+            }
+
+            // Initialization logic (Rule 11: startInit pattern)
+            function startInit() {
+                if (isInitialized) return;
+                isInitialized = true;
+
+                initGrid();
+
+                // AamsCalendar 초기화 (common.js initFilterCalendar 공통 연동)
+                initFilterCalendar(pane);
+
+                // eb_direct_retrieve = true 명세 반영 자동 조회
+                setTimeout(() => {
+                    loadList();
+                }, 100);
+            }
+
+            if (document.readyState === "loading") {
+                document.addEventListener("DOMContentLoaded", startInit);
+            } else {
+                startInit();
+            }
+        })();
+    </script>
+</div>
+</html>

@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<div class="view-container layout-split scm1pg-container layout-mobile-stack-container" th:fragment="scm1pgView">
+
+    <!-- Top Action Control Bar (Row 1) -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <!-- Reusable Common Toolbar Buttons Fragment -->
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <!-- Reusable Common Breadcrumb Fragment -->
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- Filter Bar (Row 2): Rule 14 & Rule 17 - dc_ymd fragment matching dw_c in w_scm1pg.srw -->
+    <div class="filter-bar">
+        <div class="filter-left">
+            <div th:replace="~{fragments/filter/dc_ymd :: filter(labelYmd='적용기준일')}"></div>
+        </div>
+        <div class="filter-actions">
+            <!-- Optional search input or quick filter -->
+            <div class="filter-item">
+                <input type="text" id="filterMasterKeyword" class="filter-input" placeholder="종목코드/종목명 검색" style="width: 180px; font-size: 12px;" />
+            </div>
+        </div>
+    </div>
+
+    <!-- Split Master-Detail Layout (Horizontal Split: Left Master, Right Detail) -->
+    <div class="layout-split-h split-body" data-split-key="W_SCM1PG" data-default-ratio="40:60">
+        
+        <!-- Left Master Section: Bond Stock List (d_scm1pg_1) -->
+        <div class="pane-left master-section">
+            <div class="pane-header">
+                <span><i class="fa-solid fa-list" style="margin-right: 6px;"></i> 채권 종목 목록</span>
+            </div>
+            <div class="pane-body">
+                <div id="scm1pg-master-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+            </div>
+        </div>
+
+        <!-- Right Detail Section: Credit Rating & Buy Account List (d_scm1pg_2) -->
+        <div class="pane-right detail-section">
+            <div class="pane-header" style="display: flex; justify-content: space-between; align-items: center;">
+                <span><i class="fa-solid fa-award" style="margin-right: 6px;"></i> 채권 등급 및 매수계좌 (<span id="selected-jm-name" style="color: #2563eb;">선택된 종목 없음</span>)</span>
+                <div th:replace="~{fragments/grid/detail_nav :: detailNav(targetGrid='#scm1pg-detail-grid', fileName='채권등급및매수계좌', buttons='0011111001')}"></div>
+            </div>
+            <div class="pane-body">
+                <div id="scm1pg-detail-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+            </div>
+        </div>
+
+    </div>
+
+
+    <!-- Page Specific Script for w_scm1pg -->
+    <script th:inline="javascript">
+        (function() {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+
+            let gridMaster = null;
+            let gridDetail = null;
+            let isInitialized = false;
+            let isMasterTableBuilt = false;
+            let isDetailTableBuilt = false;
+            let isMasterLoadPending = false;
+            let lastLoadedMasterKey = null;
+            let currentSelectedMaster = null;
+            let masterAllData = [];
+            let deletedDetailList = [];
+            let dddwOptionsMap = {};
+
+
+            // 조회일자는 common.js의 전역 헬퍼 함수(getFilterYmd) 사용
+
+            // DDDW Retrieval (Rule 7: f_dddwctl (THIS, 'pg_cd', '', '', 1, ''))
+            function retrieveDddw() {
+                const targetCorpGr = resolveCorpGr(pane);
+                if (typeof window.f_dddwctl === 'function') {
+                    return window.f_dddwctl('pg_cd', 1, targetCorpGr, '', '').then(list => {
+                        dddwOptionsMap.pg_cd = list || [];
+                        if (isDetailTableBuilt && gridDetail && typeof gridDetail.redraw === 'function') {
+                            gridDetail.redraw(true);
+                        }
+                        return list;
+                    }).catch(err => {
+                        console.error("Failed to retrieve DDDW options for pg_cd:", err);
+                        return [];
+                    });
+                }
+                return Promise.resolve([]);
+            }
+
+            function getDddwOptions(dddwKey) {
+                if (!dddwOptionsMap[dddwKey] || dddwOptionsMap[dddwKey].length === 0) {
+                    retrieveDddw();
+                }
+                const list = dddwOptionsMap[dddwKey] || [];
+                return list.map(item => {
+                    const code = (item.code != null ? item.code : (item.SEBU_CD != null ? item.SEBU_CD : (item.cd != null ? item.cd : ''))).toString().trim();
+                    let name = (item.name != null ? item.name : (item.SEBU_CD_NM != null ? item.SEBU_CD_NM : (item.dscr != null ? item.dscr : code))).toString().trim();
+                    if (!name && code === '0998') name = '미평가';
+                    return { 
+                        label: name || code, 
+                        value: code,
+                        code: code,
+                        name: name || code
+                    };
+                });
+            }
+
+            // Rule 7: 2-Column Dropdown Item Formatter
+            function createDddw2ColFormatter(codeWidth, codeTitle, nameTitle) {
+                if (typeof window.f_dddwctl === 'function' && typeof window.f_dddwctl.get2ColItemFormatter === 'function') {
+                    return window.f_dddwctl.get2ColItemFormatter(codeWidth, codeTitle, nameTitle);
+                }
+                return function(label, value, item) {
+                    const code = (item && item.code != null) ? item.code : value;
+                    const name = (item && item.name != null) ? item.name : label;
+                    return `<div class="dddw-2col-row"><span class="dddw-col-code">${code}</span><span class="dddw-col-name">${name}</span></div>`;
+                };
+            }
+
+            // Rule 7: 화면(그리드 셀)에는 코드명이 나오게끔 처리
+            function getDddwLabel(dddwKey, codeVal) {
+                if (codeVal == null || codeVal === "") return "";
+                const strCode = String(codeVal).trim();
+                const list = dddwOptionsMap[dddwKey] || [];
+                const found = list.find(item => {
+                    const c = (item.code != null ? item.code : (item.SEBU_CD != null ? item.SEBU_CD : item.cd));
+                    return String(c).trim() === strCode;
+                });
+                if (found) {
+                    let n = (found.name != null ? found.name : (found.SEBU_CD_NM != null ? found.SEBU_CD_NM : found.dscr));
+                    n = n ? String(n).trim() : "";
+                    if (n) return n;
+                }
+                if (typeof window.f_dddwctl === 'function' && typeof window.f_dddwctl.getLabel === 'function') {
+                    const lbl = window.f_dddwctl.getLabel(dddwOptionsMap, dddwKey, codeVal);
+                    if (lbl && lbl !== strCode && lbl.trim() !== "") return lbl.trim();
+                }
+                if (strCode === "0998") return "미평가";
+                return strCode;
+            }
+
+            // Master Columns (d_scm1pg_1.srd)
+            const masterColumns = [
+                {
+                    title: "No.", headerSort: false,
+                    field: "fseq",
+                    formatter: "rownum",
+                    width: 55,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    frozen: true
+                },
+                {
+                    title: "종목코드",
+                    field: "jmCd",
+                    width: 130,
+                    hozAlign: "center",
+                    headerHozAlign: "center"
+                },
+                {
+                    title: "종목명",
+                    field: "cjNm",
+                    minWidth: 160,
+                    hozAlign: "left",
+                    headerHozAlign: "center"
+                }
+            ];
+
+            // Detail Columns (d_scm1pg_2.srd - Exactly 4 columns matching PB image)
+            const detailColumns = [
+                {
+                    title: "No.", headerSort: false,
+                    field: "fseq",
+                    formatter: "rownum",
+                    width: 55,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    frozen: true
+                },
+                {
+                    title: "적용일자",
+                    field: "ymd",
+                    width: 120,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    editor: "input",
+                    editable: function(cell) { return !!cell.getRow().getData().isNew; },
+                    cellClick: function(e, cell) {
+                        if (typeof aamsCellEdit === 'function') aamsCellEdit(e, cell);
+                        const rowData = cell.getRow().getData();
+                        if (rowData.isNew && typeof AamsCalendar !== 'undefined') {
+                            AamsCalendar.open(cell.getElement(), cell.getValue(), function(selectedDate) {
+                                cell.setValue(selectedDate);
+                            });
+                        }
+                    }
+                },
+                {
+                    title: "신용등급",
+                    field: "pgCd",
+                    width: 200,
+                    hozAlign: "left",
+                    headerHozAlign: "center",
+                    editor: "list",
+                    editorParams: {
+                        valuesLookup: () => getDddwOptions('pg_cd'),
+                        itemFormatter: createDddw2ColFormatter(60, "코드", "등급명"),
+                        autocomplete: false,
+                        listOnEmpty: true,
+                        clearable: false
+                    },
+                    formatter: function(cell) {
+                        return getDddwLabel('pg_cd', cell.getValue());
+                    },
+                    editable: true,
+                    cellClick: aamsCellEdit,
+                    cellEdited: function(cell) {
+                        const row = cell.getRow();
+                        const data = row.getData();
+                        if (!data.isNew) row.update({ rowStatus: "U", isUpdated: true });
+                    }
+                },
+                {
+                    title: "매수계좌 LIST",
+                    field: "fundList",
+                    minWidth: 200,
+                    hozAlign: "left",
+                    headerHozAlign: "center"
+                }
+            ];
+
+            function initGrids() {
+                const masterEl = pane ? pane.querySelector("#scm1pg-master-grid") : document.getElementById("scm1pg-master-grid");
+                const detailEl = pane ? pane.querySelector("#scm1pg-detail-grid") : document.getElementById("scm1pg-detail-grid");
+                if (!masterEl || !detailEl) return;
+
+                gridMaster = new Tabulator(masterEl, {
+                    data: [],
+                    layout: "fitDataFill",
+                    columns: masterColumns,
+                    height: "100%",
+                    placeholder: "조회된 채권 종목 데이터가 없습니다.",
+                    selectableRows: 1,
+                    tableBuilt: function() {
+                        isMasterTableBuilt = true;
+                        runPendingMasterLoad();
+                    }
+                });
+
+                gridDetail = new Tabulator(detailEl, {
+                    data: [],
+                    layout: "fitDataFill",
+                    columns: detailColumns,
+                    height: "100%",
+                    placeholder: "선택된 채권의 등급 내역이 없습니다.",
+                    selectableRows: 1,
+                    editTriggerEvent: "click",
+                    tableBuilt: function() {
+                        isDetailTableBuilt = true;
+                        runPendingMasterLoad();
+                    }
+                });
+
+                // Rule 8: Triple Fallback & Master-Detail Standard Contract
+                if (typeof setupTabulatorRowSelection === 'function') {
+                    setupTabulatorRowSelection(gridMaster, function(row, data) {
+                        syncDetail(row, data);
+                    });
+                    setupTabulatorRowSelection(gridDetail);
+                }
+
+                gridMaster.on("rowClick", function(e, row) {
+                    syncDetail(row, row ? row.getData() : null);
+                });
+
+                gridMaster.on("rowSelectionChanged", function(data, rows) {
+                    if (rows && rows.length > 0) {
+                        syncDetail(rows[0], rows[0].getData());
+                    }
+                });
+
+                // Rule 15: Select first row on data loaded
+                gridMaster.on("dataLoaded", function() {
+                    const rows = gridMaster.getRows();
+                    if (rows && rows.length > 0) {
+                        rows[0].select();
+                        syncDetail(rows[0], rows[0].getData());
+                    } else {
+                        clearDetail();
+                    }
+                });
+
+                // Filter search keyword event
+                const kwInput = pane ? pane.querySelector("#filterMasterKeyword") : document.getElementById("filterMasterKeyword");
+                if (kwInput) {
+                    kwInput.addEventListener("input", function() {
+                        if (!isMasterTableBuilt) return;
+                        const kw = this.value.trim().toLowerCase();
+                        if (!kw) {
+                            gridMaster.setData(masterAllData);
+                            return;
+                        }
+                        const filtered = masterAllData.filter(d => {
+                            const cd = (d.jmCd || "").toLowerCase();
+                            const nm = (d.cjNm || "").toLowerCase();
+                            return cd.includes(kw) || nm.includes(kw);
+                        });
+                        gridMaster.setData(filtered);
+                    });
+                }
+
+                // Grid initialization complete
+            }
+
+            function syncDetail(row, masterRowData) {
+                if (!row) return;
+                if (!row.isSelected || !row.isSelected()) {
+                    row.select();
+                }
+                const data = masterRowData || (row.getData ? row.getData() : null);
+                if (!data) return;
+
+                const corpGr = resolveCorpGr(pane);
+                const currentKey = (corpGr || "") + "_" + (data.jmCd || "");
+                if (lastLoadedMasterKey === currentKey) return;
+                lastLoadedMasterKey = currentKey;
+                currentSelectedMaster = data;
+
+                const labelEl = pane ? pane.querySelector("#selected-jm-name") : document.getElementById("selected-jm-name");
+                if (labelEl) {
+                    labelEl.innerText = `${data.cjNm || data.jmCd || ''} (${data.jmCd || ''})`;
+                }
+
+                loadDetail(data.jmCd);
+            }
+
+            function clearDetail() {
+                lastLoadedMasterKey = null;
+                currentSelectedMaster = null;
+                deletedDetailList = [];
+                if (isDetailTableBuilt && gridDetail && typeof gridDetail.setData === 'function') {
+                    try {
+                        gridDetail.setData([]);
+                    } catch(e) {
+                        console.warn("[w_scm1pg] clearDetail setData skipped:", e);
+                    }
+                }
+                const labelEl = pane ? pane.querySelector("#selected-jm-name") : document.getElementById("selected-jm-name");
+                if (labelEl) labelEl.innerText = "선택된 종목 없음";
+            }
+
+            function loadMaster() {
+                if (!isMasterTableBuilt || !isDetailTableBuilt) {
+                    isMasterLoadPending = true;
+                    return;
+                }
+                isMasterLoadPending = false;
+                const corpGr = resolveCorpGr(pane);
+                const ymd = getFilterYmd(pane);
+                if (!corpGr) {
+                    if (typeof showToast === "function") showToast("소속그룹을 선택해 주세요.", "warning");
+                    return;
+                }
+                if (!ymd) {
+                    if (typeof showToast === "function") showToast("적용기준일을 선택해 주세요.", "warning");
+                    return;
+                }
+
+                clearDetail();
+                const url = `/api/daily/scm1pg/master?corpGr=${encodeURIComponent(corpGr)}&ymd=${encodeURIComponent(ymd)}`;
+                fetch(url)
+                    .then(res => res.json())
+                    .then(data => {
+                        masterAllData = data || [];
+                        if (isMasterTableBuilt && gridMaster) {
+                            gridMaster.setData(masterAllData);
+                        }
+                    })
+                    .catch(err => {
+                        console.error("Error fetching scm1pg master:", err);
+                        if (typeof showToast === "function") showToast("조회 중 오류가 발생했습니다.", "error");
+                    });
+            }
+
+            function loadDetail(jmCd) {
+                if (!jmCd || !isDetailTableBuilt) return;
+                const corpGr = resolveCorpGr(pane);
+                deletedDetailList = [];
+
+                const url = `/api/daily/scm1pg/detail?corpGr=${encodeURIComponent(corpGr)}&jmCd=${encodeURIComponent(jmCd)}`;
+                fetch(url)
+                    .then(res => res.json())
+                    .then(data => {
+                        if (isDetailTableBuilt && gridDetail) {
+                            gridDetail.setData(data || []);
+                        }
+                    })
+                    .catch(err => {
+                        console.error("Error fetching scm1pg detail:", err);
+                    });
+            }
+
+            function doInput() {
+                if (!currentSelectedMaster || !currentSelectedMaster.jmCd) {
+                    if (typeof showToast === "function") showToast("상세 등급을 추가할 채권 종목을 먼저 선택해 주세요.", "warning");
+                    return;
+                }
+                if (!gridDetail) return;
+
+                const corpGr = resolveCorpGr(pane);
+                const ymd = getFilterYmd(pane);
+                const newRow = {
+                    fseq: gridDetail.getData().length + 1,
+                    corpGr: corpGr,
+                    jmCd: currentSelectedMaster.jmCd,
+                    ymd: ymd,
+                    pgCd: "",
+                    week: "",
+                    fundList: "",
+                    isNew: true,
+                    rowStatus: "C"
+                };
+                gridDetail.addRow(newRow, true).then(function(row) {
+                    row.select();
+                    if (typeof showToast === "function") showToast("신규 등급 행이 추가되었습니다.", "info");
+                });
+            }
+
+            function doDelete() {
+                if (!gridDetail) return;
+                const selectedRows = gridDetail.getSelectedRows();
+                if (!selectedRows || selectedRows.length === 0) {
+                    if (typeof showToast === "function") showToast("삭제할 등급 행을 선택하세요.", "warning");
+                    return;
+                }
+
+                const row = selectedRows[0];
+                const rowData = row.getData();
+                if (!confirm(`[${rowData.ymd || '신규'}] 등급 데이터를 삭제하시겠습니까?`)) {
+                    return;
+                }
+
+                if (!rowData.isNew && rowData.ymd) {
+                    deletedDetailList.push(rowData);
+                }
+                row.delete();
+                if (typeof showToast === "function") showToast("행이 삭제되었습니다. 저장 버튼을 누르면 최종 반영됩니다.", "info");
+            }
+
+            function doSave() {
+                if (!currentSelectedMaster || !currentSelectedMaster.jmCd) {
+                    if (typeof showToast === "function") showToast("저장할 대상 종목이 없습니다.", "warning");
+                    return;
+                }
+                if (!gridDetail) return;
+
+                const allData = gridDetail.getData();
+                const corpGr = resolveCorpGr(pane);
+
+                const createdRows = allData.filter(d => d.isNew || d.rowStatus === "C");
+                const updatedRows = allData.filter(d => !d.isNew && (d.rowStatus === "U" || d.isUpdated));
+
+                if (createdRows.length === 0 && updatedRows.length === 0 && deletedDetailList.length === 0) {
+                    if (typeof showToast === "function") showToast("저장할 변경 내용이 없습니다.", "warning");
+                    return;
+                }
+
+                const payload = {
+                    corpGr: corpGr,
+                    jmCd: currentSelectedMaster.jmCd,
+                    createdRows: createdRows,
+                    updatedRows: updatedRows,
+                    deletedRows: deletedDetailList
+                };
+
+                fetch("/api/daily/scm1pg/save", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload)
+                })
+                .then(res => res.json())
+                .then(res => {
+                    if (res.success) {
+                        deletedDetailList = [];
+                        if (typeof showToast === "function") showToast(res.message || "저장되었습니다.", "success");
+                        loadDetail(currentSelectedMaster.jmCd);
+                    } else {
+                        if (typeof showToast === "function") showToast(res.message || "저장에 실패했습니다.", "error");
+                    }
+                })
+                .catch(err => {
+                    console.error("Save error:", err);
+                    if (typeof showToast === "function") showToast("저장 중 오류가 발생했습니다.", "error");
+                });
+            }
+
+            // Toolbar Button Binding (Rule 9) & Sub-Grid Detail Nav Binding
+            if (pane) {
+                pane.onSearch = loadMaster;
+                pane.onInput = doInput;
+                pane.onSave = doSave;
+                pane.onDelete = doDelete;
+                pane.onDetailAdd = doInput;
+                pane.onDetailInput = doInput;
+                pane.onDetailDelete = doDelete;
+                pane.onExcel = function() {
+                    if (isDetailTableBuilt && gridDetail) gridDetail.download("xlsx", `채권등급_${currentSelectedMaster ? currentSelectedMaster.jmCd : ''}.xlsx`);
+                };
+                // 공통버튼 지침: 새로고침은 조회 전 초기화 상태로 되돌린다.
+                pane.onRefresh = function() {
+                    if (isMasterTableBuilt && gridMaster) gridMaster.clearData();
+                    clearDetail();
+                    masterAllData = [];
+                    currentSelectedMaster = null;
+                    lastLoadedMasterKey = null;
+                    const ymdInput = pane ? pane.querySelector("#filterYmd") : document.getElementById("filterYmd");
+                    if (ymdInput) {
+                        const today = new Date();
+                        const yyyy = today.getFullYear();
+                        const mm = String(today.getMonth() + 1).padStart(2, '0');
+                        const dd = String(today.getDate()).padStart(2, '0');
+                        ymdInput.value = `${yyyy}-${mm}-${dd}`;
+                    }
+                    const detailDesc = pane ? pane.querySelector("#selected-jm-desc") : document.getElementById("selected-jm-desc");
+                    if (detailDesc) detailDesc.innerText = "채권 종목을 선택하세요";
+                    if (typeof showToast === "function") showToast("화면이 초기화되었습니다.", "info");
+                };
+                pane.onCorpGrChange = function(newCorpGr) {
+                    retrieveDddw();
+                };
+            }
+
+            function runPendingMasterLoad() {
+                if (isMasterTableBuilt && isDetailTableBuilt && isMasterLoadPending) {
+                    loadMaster();
+                }
+            }
+
+            // Initialization logic (Rule 11: startInit pattern)
+            function startInit() {
+                if (isInitialized) return;
+                isInitialized = true;
+
+                initGrids();
+                retrieveDddw();
+
+                // AamsCalendar 초기화
+                if (typeof AamsCalendar !== 'undefined' && typeof AamsCalendar.initSimple === 'function') {
+                    AamsCalendar.initSimple('filterYmd', { pane: pane });
+                }
+
+                // eb_direct_retrieve = true 명세 반영: 두 그리드가 준비된 뒤에만 자동 조회
+                loadMaster();
+            }
+
+            if (document.readyState === "loading") {
+                document.addEventListener("DOMContentLoaded", startInit);
+            } else {
+                startInit();
+            }
+        })();
+    </script>
+</div>
+</html>

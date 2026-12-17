@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<!--
+    W_JA051E: 자료교환용 테이블별 자료조회 및 생성 (wt_vertdetail)
+    PowerBuilder 원본:
+      - w_ja051e.srw (eb_direct_retrieve = true, cb_2: 자료생성)
+      - dw_c: dc_ymd (발송(기준가계산)일)
+      - dw_list: d_ja051e1.srd (TABLE_CONV + FTP_INFO)
+      - dw_detail: 동적 SELECT SQL 실행 결과 표시
+-->
+<div class="view-container layout-split ja051e-container layout-mobile-stack-container"
+     th:fragment="ja051eView"
+     data-pgm-id="W_JA051E"
+     th:data-corp-gr="${corpGr}">
+
+    <!-- 1. 상단 공통 툴바 -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- 2. 상단 필터 바 (dc_ymd + 자료생성 버튼 인접 배치) -->
+    <div class="filter-bar">
+        <div class="filter-left">
+            <th:block th:replace="~{fragments/filter/dc_ymd :: filter(label='발송(기준가계산)일')}"></th:block>
+            <button type="button" class="t-btn btn-action" id="btnJa051eGenerate" title="선택된 테이블 기준으로 발송 자료를 생성합니다.">
+                <i class="fa-solid fa-paper-plane"></i> 자료생성
+            </button>
+        </div>
+    </div>
+
+    <!-- 3. 메인 좌우 분할 레이아웃 (좌: 테이블 목록 d_ja051e1, 우: 동적 조회 결과) -->
+    <div class="layout-split-h split-body layout-mobile-stack" data-split-key="W_JA051E" data-default-ratio="42:58">
+        <!-- 좌측 마스터 그리드 -->
+        <div class="pane-left left-pane aams-grid-frame-owner">
+            <div class="pane-header">
+                <span class="fw-bold small text-secondary"><i class="fa-solid fa-table-list me-1"></i> 자료교환 테이블 목록</span>
+            </div>
+            <div class="pane-body">
+                <div id="ja051e-master-grid" class="tabulator-aams-grid"></div>
+            </div>
+        </div>
+
+        <div class="split-gutter-h" aria-hidden="true"></div>
+
+        <!-- 우측 상세 조회 그리드 -->
+        <div class="pane-right right-pane aams-grid-frame-owner">
+            <div class="pane-header">
+                <span class="fw-bold small text-secondary"><i class="fa-solid fa-database me-1"></i> 테이블별 조회 결과</span>
+            </div>
+            <div class="pane-body">
+                <div id="ja051e-detail-grid" class="tabulator-aams-grid"></div>
+            </div>
+        </div>
+    </div>
+
+    <script th:inline="javascript">
+        (function () {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+            if (!pane) return;
+
+            const serverCorpGr = /*[[${corpGr}]]*/ '';
+            const apiBase = '/api/usportfoliomodel/ja051e';
+            const masterGridEl = pane.querySelector('#ja051e-master-grid');
+            const detailGridEl = pane.querySelector('#ja051e-detail-grid');
+            const btnGenerate = pane.querySelector('#btnJa051eGenerate');
+
+            let masterGrid = null;
+            let detailGrid = null;
+            let sendGroupMap = {};
+            let lastLoadedMasterKey = null;
+
+            function getCorpGr() {
+                if (typeof window.resolveCorpGr === 'function') {
+                    return window.resolveCorpGr(pane, serverCorpGr);
+                }
+                return (pane.getAttribute('data-corp-gr') || serverCorpGr || '').trim();
+            }
+
+            function getYmd() {
+                if (typeof window.getFilterYmd === 'function') {
+                    return window.getFilterYmd(pane, 'YYYYMMDD');
+                }
+                const el = pane.querySelector('#filterYmd, input[data-field="ymd"], .aams-calendar-input');
+                return el ? (el.value || '').replace(/[-.]/g, '') : '';
+            }
+
+            async function loadSendGroupOptions() {
+                if (typeof window.f_dddwctl !== 'function') return;
+                try {
+                    const list = await window.f_dddwctl('send_group', '', '', 1, '');
+                    const map = {};
+                    (Array.isArray(list) ? list : []).forEach(function (item) {
+                        if (item && item.code !== undefined && item.code !== null && item.code !== '') {
+                            map[String(item.code)] = item.name || String(item.code);
+                        }
+                    });
+                    if (Object.keys(map).length > 0) {
+                        sendGroupMap = map;
+                    }
+                } catch (e) {
+                    console.warn('[W_JA051E] send_group dddw error:', e);
+                }
+            }
+
+            function toggleAllChk() {
+                if (!masterGrid) return;
+                const rows = masterGrid.getRows();
+                const hasChecked = rows.some(function (r) { return String(r.getData().chk) === '1'; });
+                const nextVal = hasChecked ? '0' : '1';
+                rows.forEach(function (r) {
+                    r.update({ chk: nextVal });
+                });
+            }
+
+            function initMasterGrid() {
+                if (!masterGridEl || typeof Tabulator === 'undefined') return;
+
+                masterGrid = new Tabulator(masterGridEl, {
+                    layout: "fitDataFill",
+                    height: "100%",
+                    selectableRows: 1,
+                    placeholder: "조회된 테이블 목록이 없습니다.",
+                    columns: [
+                        {
+                            title: "No.",
+                            field: "fseq",
+                            width: 50,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            headerSort: false,
+                            formatter: function (cell) {
+                                return cell.getRow().getPosition(true);
+                            }
+                        },
+                        {
+                            title: "선택",
+                            field: "chk",
+                            width: 58,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            headerSort: false,
+                            headerClick: function () {
+                                toggleAllChk();
+                            },
+                            formatter: function (cell) {
+                                const checked = String(cell.getValue() || '') === '1' ? 'checked' : '';
+                                return '<input type="checkbox" class="form-check-input aams-grid-checkbox" ' + checked + ' />';
+                            },
+                            cellClick: function (e, cell) {
+                                e.stopPropagation();
+                                const row = cell.getRow();
+                                const d = row.getData();
+                                row.update({ chk: String(d.chk || '') === '1' ? '0' : '1' });
+                            }
+                        },
+                        {
+                            title: "순번",
+                            field: "tableSeq",
+                            width: 72,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            formatter: function (cell) {
+                                const v = cell.getValue();
+                                if (v === null || v === undefined || v === '') return '';
+                                return String(v).padStart(5, '0');
+                            }
+                        },
+                        {
+                            title: "파일내용",
+                            field: "cmnt",
+                            width: 210,
+                            headerHozAlign: "center"
+                        },
+                        {
+                            title: "자료전송그룹",
+                            field: "sendGroup",
+                            width: 120,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            formatter: function (cell) {
+                                const v = cell.getValue();
+                                return sendGroupMap[v] || v || '';
+                            }
+                        }
+                    ]
+                });
+
+                masterGrid.on("rowClick", function (e, row) {
+                    row.select();
+                    syncDetail(row);
+                });
+            }
+
+            function initDetailGrid() {
+                if (!detailGridEl || typeof Tabulator === 'undefined') return;
+
+                detailGrid = new Tabulator(detailGridEl, {
+                    layout: "fitDataFill",
+                    height: "100%",
+                    selectableRows: 1,
+                    placeholder: "좌측에서 테이블을 선택하세요.",
+                    columns: [
+                        {
+                            title: "No.",
+                            field: "fseq",
+                            width: 52,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            headerSort: false,
+                            formatter: function (cell) {
+                                return cell.getRow().getPosition(true);
+                            }
+                        }
+                    ]
+                });
+            }
+
+            async function syncDetail(row) {
+                if (!row || !detailGrid) return;
+                const d = row.getData ? row.getData() : null;
+                if (!d) return;
+
+                const currentKey = (d.tableNm || '') + '_' + (d.tableSeq || '') + '_' + getYmd() + '_' + getCorpGr();
+                if (lastLoadedMasterKey === currentKey) return;
+                lastLoadedMasterKey = currentKey;
+
+                try {
+                    const res = await fetch(apiBase + '/detail', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            corpGr: getCorpGr(),
+                            ymd: getYmd(),
+                            selectSql: d.selectSql || '',
+                            headerNm: d.headerNm || ''
+                        })
+                    });
+                    const body = await res.json();
+                    if (!res.ok) {
+                        if (typeof showToast === 'function') showToast(body.error || '상세 조회에 실패했습니다.', 'error');
+                        detailGrid.setData([]);
+                        return;
+                    }
+
+                    const headers = Array.isArray(body.headers) ? body.headers : [];
+                    const rows = Array.isArray(body.rows) ? body.rows : [];
+
+                    const cols = [
+                        {
+                            title: "No.",
+                            field: "fseq",
+                            width: 52,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            headerSort: false,
+                            formatter: function (cell) {
+                                return cell.getRow().getPosition(true);
+                            }
+                        }
+                    ];
+                    headers.forEach(function (h, idx) {
+                        cols.push({
+                            title: h,
+                            field: "c" + idx,
+                            minWidth: Math.max(90, Math.min(220, String(h).length * 14)),
+                            headerHozAlign: "center"
+                        });
+                    });
+
+                    detailGrid.setColumns(cols);
+                    await detailGrid.setData(rows);
+                } catch (e) {
+                    console.error('[W_JA051E] syncDetail error:', e);
+                    if (typeof showToast === 'function') showToast('상세 조회 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            async function loadMasterData() {
+                if (!masterGrid) return;
+                lastLoadedMasterKey = null;
+                if (detailGrid) detailGrid.setData([]);
+
+                try {
+                    const res = await fetch(apiBase + '/list');
+                    if (!res.ok) {
+                        if (typeof showToast === 'function') showToast('조회에 실패했습니다.', 'error');
+                        return;
+                    }
+                    const rows = await res.json();
+                    await masterGrid.setData(Array.isArray(rows) ? rows : []);
+                    const firstRow = masterGrid.getRows()[0];
+                    if (firstRow) {
+                        firstRow.select();
+                        await syncDetail(firstRow);
+                    }
+                } catch (e) {
+                    console.error('[W_JA051E] loadMasterData error:', e);
+                    if (typeof showToast === 'function') showToast('조회 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            async function generateData() {
+                if (!masterGrid) return;
+                const selectedRows = masterGrid.getData().filter(function (d) {
+                    return d && String(d.chk) === '1';
+                });
+                if (selectedRows.length === 0) {
+                    if (typeof showToast === 'function') showToast('선택항목이 없습니다.', 'warning');
+                    return;
+                }
+
+                try {
+                    const res = await fetch(apiBase + '/generate', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            corpGr: getCorpGr(),
+                            ymd: getYmd(),
+                            rows: selectedRows
+                        })
+                    });
+                    const body = await res.json();
+                    if (!res.ok || !body.success) {
+                        if (typeof showToast === 'function') showToast(body.error || '자료생성에 실패했습니다.', 'error');
+                        return;
+                    }
+                    if (typeof showToast === 'function') showToast(body.message || '생성이 완료 되었습니다.', 'success');
+                } catch (e) {
+                    console.error('[W_JA051E] generateData error:', e);
+                    if (typeof showToast === 'function') showToast('자료생성 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            if (btnGenerate) {
+                btnGenerate.addEventListener('click', generateData);
+            }
+
+            pane.onSearch = function () {
+                loadMasterData();
+            };
+
+            pane.onExcel = function () {
+                if (detailGrid) {
+                    detailGrid.download("xlsx", "자료교환_테이블별_조회_" + getYmd() + ".xlsx", { sheetName: "조회결과" });
+                }
+            };
+
+            pane.onRefresh = pane.onClear = function () {
+                lastLoadedMasterKey = null;
+                loadMasterData();
+                if (typeof showToast === 'function') {
+                    showToast('화면이 초기화되었습니다.', 'info');
+                }
+            };
+
+            pane.onCorpGrChange = function (newCorpGr) {
+                pane.setAttribute('data-corp-gr', newCorpGr || '');
+                lastLoadedMasterKey = null;
+                loadMasterData();
+            };
+
+            // 초기화 및 진입 시 자동 조회 (w_ja051e.srw: eb_direct_retrieve = true)
+            initMasterGrid();
+            initDetailGrid();
+            loadSendGroupOptions().then(function () {
+                loadMasterData();
+            });
+        })();
+    </script>
+</div>
+</html>

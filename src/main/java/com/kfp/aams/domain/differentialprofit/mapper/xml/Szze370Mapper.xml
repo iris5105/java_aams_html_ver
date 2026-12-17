@@ -1,0 +1,268 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.kfp.aams.domain.differentialprofit.mapper.Szze370Mapper">
+
+    <!-- 1. 달력 강조일자 조회 (w_szze370.srw dw_c::ue_getdate) -->
+    <select id="selectHighlightDates" resultType="java.lang.String">
+        SELECT DISTINCT TO_CHAR(t1.TR_YMD, 'YYYY-MM-DD')
+          FROM aams.SKT0BU t1
+         WHERE t1.CORP_GR   = #{corpGr}
+           AND t1.PROC_STEP = 9
+         ORDER BY 1 DESC
+    </select>
+
+    <!-- 2. 순번 자동 채번 (w_szze370.srw dw_c::ue_valid) -->
+    <select id="selectNextSeqNo" resultType="java.lang.Long">
+        SELECT NVL(MAX(t1.SEQ_NO), 0) + 1
+          FROM aams.SKT0BU t1
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.TR_YMD  = TO_DATE(REGEXP_REPLACE(#{trYmd}, '[^0-9]', ''), 'YYYYMMDD')
+           AND t1.TR_CD   = #{trCd}
+           AND t1.FUND_CD = #{fundCd}
+           AND t1.WORK_GB = #{workGb}
+           AND t1.UPMU_GB = #{upmuGb}
+    </select>
+
+    <!-- 3. 분개장 목록 조회 (d_szze370_2.srd) -->
+    <select id="selectList" resultType="com.kfp.aams.domain.differentialprofit.dto.Szze370Dto">
+        SELECT t1.CORP_GR
+             , TO_CHAR(t1.TR_YMD, 'YYYY-MM-DD')                          AS tr_ymd
+             , t1.WORK_GB
+             , t1.FUND_CD
+             , t1.UPMU_GB
+             , t1.TR_CD
+             , t1.JM_CD
+             , t1.SEQ_NO
+             , t1.CHASU
+             , t1.ROW_NO
+             , t1.ROW_NO                                                 AS orig_row_no
+             , t1.CHADAE_GB
+             , t1.GWAMOK
+             , gm.GWAMOK_FNM                                             AS xx_gwamok
+             , t1.AEK
+             , t1.JEOKYO_CD
+             , gy.JEOKYO_NM                                              AS xx_jeokyo_cd
+             , t1.PROC_STEP
+             , t1.FUND_CURRENCY
+             , t1.BIGO
+             , CASE WHEN t1.CHADAE_GB = 'D' THEN t1.AEK ELSE 0 END       AS d_aek
+             , CASE WHEN t1.CHADAE_GB = 'C' THEN t1.AEK ELSE 0 END       AS c_aek
+             , aams.f_jm_nm(t1.CORP_GR, t1.JM_CD)                        AS xx_jm_cd
+             , 1                                                         AS p_visible
+          FROM aams.SKT0BU t1
+          LEFT OUTER JOIN aams.SZX0GM gm
+            ON gm.GWAMOK = t1.GWAMOK
+          LEFT OUTER JOIN aams.SZX0GY gy
+            ON gy.JEOKYO_CD = t1.JEOKYO_CD
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.TR_YMD  = TO_DATE(REGEXP_REPLACE(#{trYmd}, '[^0-9]', ''), 'YYYYMMDD')
+           AND t1.TR_CD   = #{trCd}
+           AND t1.WORK_GB = #{workGb}
+           AND t1.FUND_CD = #{fundCd}
+           AND t1.UPMU_GB = #{upmuGb}
+           AND t1.SEQ_NO  = #{seqNo}
+         ORDER BY t1.CHASU ASC
+                , t1.ROW_NO ASC
+    </select>
+
+    <!-- 4. 등록/수정/삭제 (aams.SKT0BU) -->
+    <insert id="insertRow">
+        INSERT INTO aams.SKT0BU (
+            CORP_GR
+          , TR_YMD
+          , WORK_GB
+          , FUND_CD
+          , UPMU_GB
+          , TR_CD
+          , JM_CD
+          , SEQ_NO
+          , CHASU
+          , ROW_NO
+          , CHADAE_GB
+          , GWAMOK
+          , AEK
+          , JEOKYO_CD
+          , PROC_STEP
+          , FUND_CURRENCY
+          , BIGO
+        ) VALUES (
+            #{corpGr}
+          , TO_DATE(REGEXP_REPLACE(#{trYmd}, '[^0-9]', ''), 'YYYYMMDD')
+          , #{workGb}
+          , #{fundCd}
+          , #{upmuGb}
+          , #{trCd}
+          , #{jmCd, jdbcType=VARCHAR}
+          , #{seqNo}
+          , NVL(#{chasu, jdbcType=NUMERIC}, 0)
+          , #{rowNo}
+          , #{chadaeGb}
+          , #{gwamok}
+          , #{aek, jdbcType=NUMERIC}
+          , #{jeokyoCd, jdbcType=VARCHAR}
+          , NVL(#{procStep, jdbcType=NUMERIC}, 9)
+          , NVL(#{fundCurrency, jdbcType=VARCHAR}, 'KRW')
+          , #{bigo, jdbcType=VARCHAR}
+        )
+    </insert>
+
+    <update id="updateRow">
+        UPDATE aams.SKT0BU
+           SET ROW_NO    = #{rowNo}
+             , CHADAE_GB = #{chadaeGb}
+             , GWAMOK    = #{gwamok}
+             , AEK       = #{aek, jdbcType=NUMERIC}
+             , JM_CD     = #{jmCd, jdbcType=VARCHAR}
+             , JEOKYO_CD = #{jeokyoCd, jdbcType=VARCHAR}
+             , BIGO      = #{bigo, jdbcType=VARCHAR}
+         WHERE CORP_GR = #{corpGr}
+           AND TR_YMD  = TO_DATE(REGEXP_REPLACE(#{trYmd}, '[^0-9]', ''), 'YYYYMMDD')
+           AND WORK_GB = #{workGb}
+           AND FUND_CD = #{fundCd}
+           AND UPMU_GB = #{upmuGb}
+           AND TR_CD   = #{trCd}
+           AND SEQ_NO  = #{seqNo}
+           AND CHASU   = NVL(#{chasu, jdbcType=NUMERIC}, 0)
+           AND ROW_NO  = #{origRowNo}
+    </update>
+
+    <delete id="deleteRow">
+        DELETE FROM aams.SKT0BU
+         WHERE CORP_GR = #{corpGr}
+           AND TR_YMD  = TO_DATE(REGEXP_REPLACE(#{trYmd}, '[^0-9]', ''), 'YYYYMMDD')
+           AND WORK_GB = #{workGb}
+           AND FUND_CD = #{fundCd}
+           AND UPMU_GB = #{upmuGb}
+           AND TR_CD   = #{trCd}
+           AND SEQ_NO  = #{seqNo}
+           AND CHASU   = NVL(#{chasu, jdbcType=NUMERIC}, 0)
+           AND ROW_NO  = #{rowNo}
+    </delete>
+
+    <!-- 5. 원장IMPORT (w_szze370.srw cb_xls) -->
+    <select id="selectPrevSkm0agYmd" resultType="java.lang.String">
+        SELECT TO_CHAR(MAX(t1.YMD), 'YYYY-MM-DD')
+          FROM aams.SKM0AG t1
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.YMD BETWEEN ADD_MONTHS(TO_DATE(REGEXP_REPLACE(#{trYmd}, '[^0-9]', ''), 'YYYYMMDD'), -12)
+                          AND TO_DATE(REGEXP_REPLACE(#{trYmd}, '[^0-9]', ''), 'YYYYMMDD') - 1
+           AND t1.WORK_GB = #{workGb}
+           AND t1.FUND_CD = #{fundCd}
+    </select>
+
+    <insert id="copyPrevSkm0ag">
+        INSERT INTO aams.SKM0AG
+        SELECT t1.CORP_GR
+             , TO_DATE(REGEXP_REPLACE(#{trYmd}, '[^0-9]', ''), 'YYYYMMDD')
+             , #{workGb}
+             , t1.FUND_CD
+             , t1.GWAMOK
+             , t1.CHADAE_GB
+             , CASE WHEN t1.CHADAE_GB = 'D'
+                    THEN NVL(t1.JUNJ, 0) + NVL(t1.DR_AEK, 0) - NVL(t1.CR_AEK, 0)
+                    ELSE NVL(t1.JUNJ, 0) - NVL(t1.DR_AEK, 0) + NVL(t1.CR_AEK, 0)
+               END
+             , CASE WHEN t1.CHADAE_GB = 'D'
+                    THEN NVL(t1.JUNJ, 0) + NVL(t1.DR_AEK, 0) - NVL(t1.CR_AEK, 0)
+                    ELSE 0
+               END * -1
+             , CASE WHEN t1.CHADAE_GB = 'C'
+                    THEN NVL(t1.JUNJ, 0) - NVL(t1.DR_AEK, 0) + NVL(t1.CR_AEK, 0)
+                    ELSE 0
+               END * -1
+             , t1.FUND_CURRENCY
+          FROM aams.SKM0AG t1
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.YMD     = TO_DATE(REGEXP_REPLACE(#{prevYmd}, '[^0-9]', ''), 'YYYYMMDD')
+           AND t1.WORK_GB = #{workGb}
+           AND t1.FUND_CD = #{fundCd}
+    </insert>
+
+    <select id="selectSamuGwamokMap" resultType="java.util.HashMap">
+        SELECT t1.GWAMOK                                                AS gwamok
+             , gm.GWAMOK_GB                                             AS gwamokGb
+             , DECODE(INSTR(t1.SAMU_GWAMOK_NM, '-1'), 0, 1, -1)         AS signMult
+          FROM aams.SZX0GM_SAMU t1
+          JOIN aams.SZX0GM gm
+            ON gm.GWAMOK = t1.GWAMOK
+         WHERE t1.SAMU        = '80003'
+           AND t1.SAMU_GWAMOK = #{samuGwamok}
+         ORDER BY 1 DESC
+    </select>
+
+    <update id="updateSkm0agDrAek">
+        UPDATE aams.SKM0AG
+           SET DR_AEK = NVL(DR_AEK, 0) + #{delta}
+         WHERE CORP_GR = #{corpGr}
+           AND FUND_CD = #{fundCd}
+           AND YMD     = TO_DATE(REGEXP_REPLACE(#{trYmd}, '[^0-9]', ''), 'YYYYMMDD')
+           AND WORK_GB = #{workGb}
+           AND GWAMOK  = #{gwamok}
+    </update>
+
+    <insert id="insertSkm0agDefault">
+        INSERT INTO aams.SKM0AG
+        VALUES (
+            #{corpGr}
+          , TO_DATE(REGEXP_REPLACE(#{trYmd}, '[^0-9]', ''), 'YYYYMMDD')
+          , #{workGb}
+          , #{fundCd}
+          , #{gwamok}
+          , 'D'
+          , 0
+          , #{delta}
+          , 0
+          , 'KRW'
+        )
+    </insert>
+
+    <insert id="insertSkt0buImport">
+        INSERT INTO aams.SKT0BU
+        VALUES (
+            #{corpGr}
+          , TO_DATE(REGEXP_REPLACE(#{trYmd}, '[^0-9]', ''), 'YYYYMMDD')
+          , #{workGb}
+          , #{fundCd}
+          , #{upmuGb}
+          , 'Z99'
+          , ''
+          , 1
+          , 1
+          , #{rowNo}
+          , #{chadaeGb}
+          , #{gwamok}
+          , #{aek}
+          , 'Z99'
+          , 9
+          , '  '
+          , 'KRW'
+        )
+    </insert>
+
+    <!-- 6. 모펀드잔고IMPORT (w_szze370.srw cb_sjm0sm) -->
+    <insert id="insertSjm0sm">
+        INSERT INTO aams.SJM0SM (
+            CORP_GR
+          , YMD
+          , FUND_CD
+          , MO_FUND_CD
+          , BFIL_JWA
+          , BFIL_AEK
+          , SONIK
+          , GBFIL_AEK
+          , GSONIK
+        ) VALUES (
+            #{corpGr}
+          , TO_DATE(REGEXP_REPLACE(#{trYmd}, '[^0-9]', ''), 'YYYYMMDD')
+          , #{fundCd}
+          , #{moFundCd}
+          , #{bfilJwa, jdbcType=NUMERIC}
+          , #{bfilAek, jdbcType=NUMERIC}
+          , #{sonik, jdbcType=NUMERIC}
+          , #{gbfilAek, jdbcType=NUMERIC}
+          , #{gsonik, jdbcType=NUMERIC}
+        )
+    </insert>
+
+</mapper>

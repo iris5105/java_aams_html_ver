@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.kfp.aams.domain.usportfoliomodel.mapper.Ja060aMapper">
+
+    <resultMap id="Ja060aResultMap" type="com.kfp.aams.domain.usportfoliomodel.dto.Ja060aDto">
+        <result property="corpGr" column="CORP_GR"/>
+        <result property="fsGb" column="FS_GB"/>
+        <result property="fsCd" column="FS_CD"/>
+        <result property="ymd" column="YMD"/>
+        <result property="textGb" column="TEXT_GB"/>
+        <result property="xxFsCd" column="FUND_NM"/>
+        <result property="text" column="TEXT" jdbcType="CLOB"/>
+        <result property="textGr" column="TEXT_GR"/>
+        <result property="loadExp" column="LOAD_EXP"/>
+        <result property="pVisible" column="P_VISIBLE"/>
+        <result property="pFile" column="P_FILE"/>
+    </resultMap>
+
+    <resultMap id="Ja060aAttachmentMap" type="com.kfp.aams.domain.usportfoliomodel.dto.Ja060aDto">
+        <result property="corpGr" column="CORP_GR"/>
+        <result property="fsGb" column="FS_GB"/>
+        <result property="fsCd" column="FS_CD"/>
+        <result property="ymd" column="YMD"/>
+        <result property="textGb" column="TEXT_GB"/>
+        <result property="loadExp" column="LOAD_EXP"/>
+        <result property="loadFile" column="LOAD_FILE" jdbcType="BLOB"/>
+    </resultMap>
+
+    <select id="selectList" resultMap="Ja060aResultMap">
+        SELECT t1.CORP_GR                                                  AS CORP_GR
+             , t1.FS_GB                                                    AS FS_GB
+             , t1.FS_CD                                                    AS FS_CD
+             , TO_CHAR(t1.YMD, 'YYYY.MM.DD')                               AS YMD
+             , t1.TEXT_GB                                                  AS TEXT_GB
+             , CASE WHEN t1.FS_CD = '%' THEN '전체'
+                    ELSE F_FUND_NM(t1.CORP_GR, t1.FS_CD)
+               END                                                         AS FUND_NM
+             , t1.TEXT                                                     AS TEXT
+             , TO_CHAR(t1.TEXT_GR, 'YYYY.MM.DD')                           AS TEXT_GR
+             , t1.LOAD_EXP                                                 AS LOAD_EXP
+             , CASE WHEN TO_CHAR(t1.YMD, 'YYYYMM')
+                         BETWEEN TO_CHAR(ADD_MONTHS(aa.HYUN_YMD, -1), 'YYYYMM')
+                             AND TO_CHAR(ADD_MONTHS(aa.HYUN_YMD, 1), 'YYYYMM')
+                    THEN 1 ELSE 0
+               END                                                         AS P_VISIBLE
+             , CASE WHEN t1.LOAD_EXP IS NOT NULL THEN 1 ELSE 0 END         AS P_FILE
+          FROM SPT1TX t1
+          JOIN SZX0AA aa
+            ON aa.CORP_GR = t1.CORP_GR
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.YMD >= TO_DATE(REPLACE(REPLACE(#{fymd}, '-', ''), '.', ''), 'YYYYMMDD')
+           AND t1.TEXT_GB NOT LIKE '9%'
+         ORDER BY t1.YMD DESC
+                , CASE WHEN t1.TEXT_GB IN ('21', '22') THEN '2A'
+                       WHEN t1.TEXT_GB IN ('2C', '2D') THEN '2C'
+                       ELSE t1.TEXT_GB
+                  END ASC
+                , t1.FS_GB ASC
+                , t1.FS_CD ASC
+    </select>
+
+    <insert id="insertRow" parameterType="com.kfp.aams.domain.usportfoliomodel.dto.Ja060aDto">
+        INSERT INTO SPT1TX (
+            CORP_GR, FS_GB, FS_CD, YMD, TEXT_GB, TEXT, TEXT_GR, LOAD_EXP
+        ) VALUES (
+            #{corpGr},
+            #{fsGb},
+            #{fsCd},
+            TO_DATE(REPLACE(REPLACE(#{ymd}, '-', ''), '.', ''), 'YYYYMMDD'),
+            #{textGb},
+            #{text, jdbcType=CLOB},
+            CASE WHEN #{textGr} IS NOT NULL AND TRIM(#{textGr}) != ''
+                 THEN TO_DATE(REPLACE(REPLACE(#{textGr}, '-', ''), '.', ''), 'YYYYMMDD')
+                 ELSE SYSDATE
+            END,
+            #{loadExp}
+        )
+    </insert>
+
+    <update id="updateRow" parameterType="com.kfp.aams.domain.usportfoliomodel.dto.Ja060aDto">
+        UPDATE SPT1TX
+           SET FS_GB    = #{fsGb}
+             , FS_CD    = #{fsCd}
+             , YMD      = TO_DATE(REPLACE(REPLACE(#{ymd}, '-', ''), '.', ''), 'YYYYMMDD')
+             , TEXT_GB  = #{textGb}
+             , TEXT     = #{text, jdbcType=CLOB}
+             , TEXT_GR  = CASE WHEN #{textGr} IS NOT NULL AND TRIM(#{textGr}) != ''
+                               THEN TO_DATE(REPLACE(REPLACE(#{textGr}, '-', ''), '.', ''), 'YYYYMMDD')
+                               ELSE SYSDATE
+                          END
+             , LOAD_EXP = #{loadExp}
+         WHERE CORP_GR = #{corpGr}
+           AND FS_GB   = #{origFsGb}
+           AND FS_CD   = #{origFsCd}
+           AND YMD     = TO_DATE(REPLACE(REPLACE(#{origYmd}, '-', ''), '.', ''), 'YYYYMMDD')
+           AND TEXT_GB = #{origTextGb}
+    </update>
+
+    <delete id="deleteRow">
+        DELETE FROM SPT1TX
+         WHERE CORP_GR = #{corpGr}
+           AND FS_GB   = #{fsGb}
+           AND FS_CD   = #{fsCd}
+           AND YMD     = TO_DATE(REPLACE(REPLACE(#{ymd}, '-', ''), '.', ''), 'YYYYMMDD')
+           AND TEXT_GB = #{textGb}
+    </delete>
+
+    <select id="selectAttachment" resultMap="Ja060aAttachmentMap">
+        SELECT CORP_GR
+             , FS_GB
+             , FS_CD
+             , TO_CHAR(YMD, 'YYYYMMDD') AS YMD
+             , TEXT_GB
+             , LOAD_EXP
+             , LOAD_FILE
+          FROM SPT1TX
+         WHERE CORP_GR = #{corpGr}
+           AND FS_GB   = #{fsGb}
+           AND FS_CD   = #{fsCd}
+           AND YMD     = TO_DATE(REPLACE(REPLACE(#{ymd}, '-', ''), '.', ''), 'YYYYMMDD')
+           AND TEXT_GB = #{textGb}
+    </select>
+
+    <update id="updateAttachment">
+        UPDATE SPT1TX
+           SET LOAD_EXP  = #{loadExp}
+             , LOAD_FILE = #{loadFile, jdbcType=BLOB}
+         WHERE CORP_GR = #{corpGr}
+           AND FS_GB   = #{fsGb}
+           AND FS_CD   = #{fsCd}
+           AND YMD     = TO_DATE(REPLACE(REPLACE(#{ymd}, '-', ''), '.', ''), 'YYYYMMDD')
+           AND TEXT_GB = #{textGb}
+    </update>
+
+</mapper>

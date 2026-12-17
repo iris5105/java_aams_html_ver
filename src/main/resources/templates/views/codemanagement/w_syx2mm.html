@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<div class="view-container layout-split syx2mm-container layout-mobile-stack-container" th:fragment="syx2mmView">
+
+    <!-- Row 1: Top Action Toolbar -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- Row 2: Filter Bar (자문(운용)사) -->
+    <div class="filter-bar">
+        <div class="filter-left">
+            <div class="filter-item">
+                <label for="syx2mmCorpGr">자문(운용)사</label>
+                <select id="syx2mmCorpGr" name="corpGr" class="filter-select" style="min-width: 190px;"></select>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Single Grid Section (wt_list / d_syx2mm.srd) -->
+    <div class="layout-split-v split-body">
+        <div class="pane-top master-section" style="flex: 1 1 0%; max-height: none;">
+            <div class="pane-header">
+                <span><i class="fa-solid fa-building-columns"></i> 해외보관처 목록</span>
+            </div>
+            <div class="pane-body">
+                <div id="syx2mm-master-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+            </div>
+        </div>
+    </div>
+
+    <script th:inline="javascript">
+        (function () {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+            if (!pane) return;
+
+            const q = sel => pane.querySelector(sel);
+            const initialCorpGr = /*[[${corpGr}]]*/ '';
+
+            let masterGrid = null;
+            let deletedList = [];
+            const dddwOptionsMap = { currency: [], keep_currency: [] };
+
+            function notify(msg, type) {
+                if (typeof window.showToast === 'function') {
+                    window.showToast(msg, type || 'info');
+                } else {
+                    alert(msg);
+                }
+            }
+
+            function getCurrentCorpGr() {
+                const sel = q('#syx2mmCorpGr');
+                return (sel && sel.value) ? sel.value.trim() : (initialCorpGr || '');
+            }
+
+            function fetchJson(url) {
+                return fetch(url, { credentials: 'same-origin' }).then(res => {
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    return res.json();
+                });
+            }
+
+            function getDddwLabel(key, val) {
+                if (typeof window.f_dddwctl === 'function' && typeof window.f_dddwctl.getLabel === 'function') {
+                    return window.f_dddwctl.getLabel(dddwOptionsMap, key, val) || (val != null ? String(val) : '');
+                }
+                return val != null ? String(val) : '';
+            }
+
+            function toEditorValues(key) {
+                const list = dddwOptionsMap[key] || [];
+                return list.map(it => {
+                    const code = (it.code != null ? it.code : (it.SEBU_CD != null ? it.SEBU_CD : (it.cd != null ? it.cd : ''))).toString().trim();
+                    const name = (it.name != null ? it.name : (it.SEBU_CD_NM != null ? it.SEBU_CD_NM : (it.dscr != null ? it.dscr : code))).toString().trim();
+                    return { value: code, label: name, code: code, name: name };
+                });
+            }
+
+            function buildDddwEditorParams(key, codeTitle, nameTitle) {
+                const formatter = (typeof window.f_dddwctl === 'function' && typeof window.f_dddwctl.get2ColItemFormatter === 'function')
+                    ? window.f_dddwctl.get2ColItemFormatter(codeTitle, nameTitle)
+                    : undefined;
+                return {
+                    valuesLookup: () => toEditorValues(key),
+                    autocomplete: false,
+                    listOnEmpty: true,
+                    itemFormatter: formatter
+                };
+            }
+
+            function fmtNum(val, decimals) {
+                if (val == null || val === '') return '';
+                const num = Number(val);
+                if (isNaN(num)) return String(val);
+                return num.toLocaleString(undefined, { minimumFractionDigits: decimals || 0, maximumFractionDigits: decimals || 0 });
+            }
+
+            function markEdited(cell) {
+                const d = cell.getRow().getData();
+                if (!d.isNew) {
+                    d.isUpdated = true;
+                    d.rowStatus = 'U';
+                }
+            }
+
+            async function loadFiltersAndDddw() {
+                if (typeof window.f_dddwctl !== 'function') return;
+                const corpSelect = q('#syx2mmCorpGr');
+                try {
+                    await window.f_dddwctl(corpSelect, 'dddw | corp_gr', initialCorpGr || '', '', 1, "substrb(company_name,1,1) != '*'", {
+                        defaultVal: initialCorpGr || ''
+                    });
+                } catch (e) {
+                    console.warn('W_SYX2MM 자문(운용)사 DDDW 로드 실패:', e);
+                }
+
+                try {
+                    const [curList, keepCurList] = await Promise.all([
+                        window.f_dddwctl('currency', getCurrentCorpGr(), '', 1, ''),
+                        window.f_dddwctl('keep_currency | currency', getCurrentCorpGr(), '', 1, '')
+                    ]);
+                    dddwOptionsMap.currency = Array.isArray(curList) ? curList : [];
+                    dddwOptionsMap.keep_currency = Array.isArray(keepCurList) ? keepCurList : [];
+                } catch (e) {
+                    console.warn('W_SYX2MM 통화 DDDW 로드 실패:', e);
+                }
+            }
+
+            function buildGrid() {
+                masterGrid = new Tabulator(q('#syx2mm-master-grid'), {
+                    layout: 'fitDataFill',
+                    height: '100%',
+                    selectable: true,
+                    placeholder: '조회된 해외보관처가 없습니다.',
+                    columns: [
+                        { title: 'No.', headerSort: false, formatter: 'rownum', hozAlign: 'center', width: 45, resizable: false, frozen: true },
+                        {
+                            title: '미사용',
+                            field: 'used',
+                            width: 65,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            formatter: cell => '<input type="checkbox" ' + (cell.getValue() === '0' ? 'checked' : '') + ' style="pointer-events:none;">',
+                            cellClick: (e, cell) => {
+                                const row = cell.getRow();
+                                const d = row.getData();
+                                const next = (d.used === '0') ? '1' : '0';
+                                row.update({ used: next, isUpdated: !d.isNew, rowStatus: d.isNew ? 'C' : 'U' });
+                            }
+                        },
+                        {
+                            title: '통화',
+                            field: 'currency',
+                            width: 110,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            formatter: cell => getDddwLabel('currency', cell.getValue()),
+                            editor: 'list',
+                            editorParams: buildDddwEditorParams('currency', '통화', '통화명'),
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: cell => {
+                                const row = cell.getRow();
+                                const cur = (cell.getValue() || '').toString().trim().toUpperCase();
+                                let maxNo = 0;
+                                masterGrid.getRows().forEach(r => {
+                                    if (r !== row) {
+                                        const rd = r.getData();
+                                        const tr = (rd && rd.trustee) ? String(rd.trustee).trim() : '';
+                                        if (cur && tr.startsWith(cur)) {
+                                            const suffix = parseInt(tr.slice(-2), 10);
+                                            if (!isNaN(suffix) && suffix > maxNo) maxNo = suffix;
+                                        }
+                                    }
+                                });
+                                const nextTrustee = cur ? (cur + String(maxNo + 1).padStart(2, '0')) : '';
+                                const d = row.getData();
+                                row.update({
+                                    trustee: nextTrustee,
+                                    isUpdated: !d.isNew,
+                                    rowStatus: d.isNew ? 'C' : 'U'
+                                });
+                            }
+                        },
+                        {
+                            title: '해외거래소<br>보관처',
+                            field: 'trustee',
+                            width: 110,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            editor: 'input',
+                            editorParams: { elementAttributes: { maxlength: '5', style: 'text-transform:uppercase;' } },
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: cell => {
+                                const val = (cell.getValue() || '').toString().trim().toUpperCase();
+                                cell.setValue(val, true);
+                                markEdited(cell);
+                            }
+                        },
+                        { title: '해외거래소<br>보관처명', field: 'trusteeNm', minWidth: 190, hozAlign: 'left', headerHozAlign: 'center', editor: 'input', cellClick: window.aamsCellEdit, editable: true, cellEdited: markEdited },
+                        {
+                            title: '보관비용<br>발생통화',
+                            field: 'keepCurrency',
+                            width: 110,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            formatter: cell => getDddwLabel('keep_currency', cell.getValue()),
+                            editor: 'list',
+                            editorParams: buildDddwEditorParams('keep_currency', '통화', '통화명'),
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: markEdited
+                        },
+                        {
+                            title: '보관비용<br>(BP)',
+                            field: 'keepCost',
+                            width: 100,
+                            hozAlign: 'right',
+                            headerHozAlign: 'center',
+                            formatter: c => fmtNum(c.getValue(), 1),
+                            editor: 'number',
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: cell => {
+                                const row = cell.getRow();
+                                const d = row.getData();
+                                row.update({ keepCostMon: null, isUpdated: !d.isNew, rowStatus: d.isNew ? 'C' : 'U' });
+                            }
+                        },
+                        {
+                            title: '보관비용<br>(월정액)',
+                            field: 'keepCostMon',
+                            width: 110,
+                            hozAlign: 'right',
+                            headerHozAlign: 'center',
+                            formatter: c => fmtNum(c.getValue(), 2),
+                            editor: 'number',
+                            cellClick: window.aamsCellEdit,
+                            editable: true,
+                            cellEdited: cell => {
+                                const row = cell.getRow();
+                                const d = row.getData();
+                                row.update({ keepCost: null, isUpdated: !d.isNew, rowStatus: d.isNew ? 'C' : 'U' });
+                            }
+                        },
+                        { title: '세율<br>(%)', field: 'taxPer', width: 90, hozAlign: 'right', headerHozAlign: 'center', formatter: c => fmtNum(c.getValue(), 2), editor: 'number', cellClick: window.aamsCellEdit, editable: true, cellEdited: markEdited },
+                        {
+                            title: '기준통화<br>보관처',
+                            field: 'fundCurrency',
+                            width: 90,
+                            hozAlign: 'center',
+                            headerHozAlign: 'center',
+                            formatter: cell => '<input type="checkbox" ' + (cell.getValue() === 'Y' ? 'checked' : '') + ' style="pointer-events:none;">',
+                            cellClick: (e, cell) => {
+                                const row = cell.getRow();
+                                const d = row.getData();
+                                const next = (d.fundCurrency === 'Y') ? 'N' : 'Y';
+                                if (next === 'Y') {
+                                    const hasOther = masterGrid.getRows().some(r => r !== row && r.getData().fundCurrency === 'Y');
+                                    if (hasOther) {
+                                        notify('기준통화 보관처는 한 곳 이상 지정 할 수 없습니다.', 'warning');
+                                        return;
+                                    }
+                                }
+                                row.update({ fundCurrency: next, isUpdated: !d.isNew, rowStatus: d.isNew ? 'C' : 'U' });
+                            }
+                        }
+                    ]
+                });
+            }
+
+            async function loadList() {
+                const corp = getCurrentCorpGr();
+                if (!corp) {
+                    notify('자문(운용)사를 선택해 주세요.', 'warning');
+                    return;
+                }
+                try {
+                    deletedList = [];
+                    const list = await fetchJson('/api/codemanagement/syx2mm/list?corpGr=' + encodeURIComponent(corp));
+                    await masterGrid.replaceData(Array.isArray(list) ? list : []);
+                    if (typeof window.setPaneToolbarState === 'function') {
+                        window.setPaneToolbarState(pane, 'retrieved');
+                    }
+                } catch (e) {
+                    console.error('W_SYX2MM 조회 오류:', e);
+                    notify('조회 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            function addRow() {
+                const corp = getCurrentCorpGr();
+                masterGrid.addRow({
+                    corpGr: corp,
+                    trustee: '',
+                    trusteeNm: '',
+                    currency: '',
+                    keepCurrency: 'USD',
+                    keepCost: null,
+                    keepCostMon: null,
+                    taxPer: null,
+                    used: '1',
+                    fundCurrency: 'N',
+                    isNew: true,
+                    rowStatus: 'C'
+                }, false);
+            }
+
+            function copyRow() {
+                const sel = masterGrid.getSelectedRows();
+                if (!sel || sel.length === 0) {
+                    notify('복사할 행을 선택해 주세요.', 'warning');
+                    return;
+                }
+                const src = Object.assign({}, sel[0].getData());
+                delete src.origCorpGr;
+                delete src.origTrustee;
+                src.fundCurrency = 'N';
+                src.isNew = true;
+                src.isUpdated = false;
+                src.isDeleted = false;
+                src.rowStatus = 'C';
+                masterGrid.addRow(src, false);
+            }
+
+            function deleteRow() {
+                const sel = masterGrid.getSelectedRows();
+                if (!sel || sel.length === 0) {
+                    notify('삭제할 행을 선택해 주세요.', 'warning');
+                    return;
+                }
+                sel.forEach(row => {
+                    const d = row.getData();
+                    if (!d.isNew) {
+                        d.isDeleted = true;
+                        d.rowStatus = 'D';
+                        deletedList.push(d);
+                    }
+                    row.delete();
+                });
+            }
+
+            async function saveAll() {
+                const corp = getCurrentCorpGr();
+                const rows = masterGrid.getData();
+                const changed = rows.filter(r => r && (r.isNew || r.isUpdated || r.rowStatus === 'C' || r.rowStatus === 'U'));
+                const payloadRows = deletedList.concat(changed);
+                if (payloadRows.length === 0) {
+                    notify('저장할 변경 내역이 없습니다.', 'info');
+                    return;
+                }
+                try {
+                    const csrfToken = document.querySelector('meta[name="_csrf"]')?.getAttribute('content');
+                    const csrfHeader = document.querySelector('meta[name="_csrf_header"]')?.getAttribute('content');
+                    const headers = { 'Content-Type': 'application/json' };
+                    if (csrfToken && csrfHeader) headers[csrfHeader] = csrfToken;
+
+                    const res = await fetch('/api/codemanagement/syx2mm/save', {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers,
+                        body: JSON.stringify({ corpGr: corp, rows: payloadRows })
+                    });
+                    const data = await res.json();
+                    if (!res.ok || !data.success) {
+                        notify((data && data.message) || '저장에 실패했습니다.', 'error');
+                        return;
+                    }
+                    notify(data.message || '저장이 완료되었습니다.', 'success');
+                    await loadList();
+                } catch (e) {
+                    console.error('W_SYX2MM 저장 오류:', e);
+                    notify('저장 중 오류가 발생했습니다.', 'error');
+                }
+            }
+
+            function bindEvents() {
+                q('#syx2mmCorpGr').addEventListener('change', () => loadList());
+            }
+
+            function bindToolbar() {
+                pane.onSearch = () => loadList();
+                pane.onInput = () => addRow();
+                pane.onCopy = () => copyRow();
+                pane.onDelete = () => deleteRow();
+                pane.onSave = () => saveAll();
+                pane.onExcel = () => {
+                    if (masterGrid) masterGrid.download('xlsx', 'W_SYX2MM_해외보관처.xlsx', { sheetName: '해외보관처' });
+                };
+                pane.onRefresh = () => loadList();
+            }
+
+            async function init() {
+                await loadFiltersAndDddw();
+                buildGrid();
+                bindEvents();
+                bindToolbar();
+                await loadList();
+            }
+
+            init();
+        })();
+    </script>
+</div>
+</html>

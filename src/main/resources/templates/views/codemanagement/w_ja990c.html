@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<div class="view-container layout-split ja990c-container layout-mobile-stack-container" th:fragment="ja990cView" data-pgm-id="W_JA990C">
+
+    <!-- Top Action Control Bar (Row 1) -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <!-- Reusable Common Toolbar Buttons Fragment -->
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <!-- Reusable Common Breadcrumb Fragment -->
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- Filter Bar (Row 2): Optional quick search bar -->
+    <div class="filter-bar">
+        <div class="filter-left">
+            <div class="filter-item">
+                <label for="filterSearchBalh">발행기관 검색</label>
+                <div style="display: inline-flex; align-items: center; gap: 4px;">
+                    <input type="text" id="filterSearchBalh" class="filter-input" placeholder="발행기관 코드 또는 명칭" style="width: 200px;" />
+                    <button type="button" id="btnFilterBalhSearch" class="btn-code-search" title="발행기관 코드 검색">
+                        <i class="fa-solid fa-magnifying-glass"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Split Master-Detail Layout (Vertical Split: Upper Master, Lower History Detail) -->
+    <div class="layout-split-v split-body" data-split-key="W_JA990C" data-default-ratio="65:35">
+        
+        <!-- Upper Master Section (d_ja990c1) -->
+        <div class="pane-top master-section">
+            <div class="pane-header">
+                <span><i class="fa-solid fa-building-columns"></i> 발행기관 기본정보 목록</span>
+            </div>
+            <div class="pane-body">
+                <div id="ja990c-master-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+            </div>
+        </div>
+
+        <div class="split-gutter-v" title="드래그하여 상하 비율 조절 (더블클릭 시 기본 비율로 복원)"></div>
+
+        <!-- Lower History Detail Section (d_ja990c2) -->
+        <div class="pane-bottom detail-section">
+            <div class="pane-header">
+                <span><i class="fa-solid fa-clock-rotate-left"></i> 변경이력 내역 (<span id="selected-balh-name" style="color: #2563eb;">선택된 기관 없음</span>)</span>
+            </div>
+            <div class="pane-body">
+                <div id="ja990c-detail-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+            </div>
+        </div>
+
+    </div>
+
+
+    <!-- Page Specific Script for w_ja990c -->
+    <script th:inline="javascript">
+        (function() {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+
+            let gridMaster = null;
+            let gridDetail = null;
+            let isInitialized = false;
+            let lastLoadedMasterKey = null;
+            let currentSelectedMaster = null;
+
+            let historyLogList = [];
+            let deletedMasterList = [];
+
+            let dddwOptionsMap = {
+                tr_stop_gb: [],
+                sosok_gb: []
+            };
+
+
+            // Number Formatter
+            function numFormatter(cell) {
+                const val = cell.getValue();
+                if (val == null || val === "" || isNaN(val)) return "0";
+                return Math.round(Number(val)).toLocaleString();
+            }
+
+            /**
+             * PowerBuilder dw_list::ue_dddw_retrieve Event Integration
+             * Corresponds to dw_list::ue_dddw_retrieve in w_ja990c.srw:
+             *   1. f_dddwctl (THIS, 'tr_stop_gb', targetCorpGr, '', 1, '')
+             *   2. f_dddwctl (THIS, 'sosok_gb', targetCorpGr, '', 1, '')
+             */
+            function ue_dddw_retrieve(corpGr) {
+                const targetCorpGr = (corpGr != null && String(corpGr).trim() !== "")
+                    ? corpGr
+                    : (typeof resolveCorpGr === 'function' ? resolveCorpGr(pane) : "");
+
+                if (window.f_dddwctl && typeof window.f_dddwctl.retrieveMultiple === 'function') {
+                    return window.f_dddwctl.retrieveMultiple({
+                        tr_stop_gb: ['tr_stop_gb', 1, targetCorpGr, '', ''],
+                        sosok_gb:   ['sosok_gb', 1, targetCorpGr, '', '']
+                    }).then(results => {
+                        dddwOptionsMap.tr_stop_gb = results.tr_stop_gb || [];
+                        dddwOptionsMap.sosok_gb = results.sosok_gb || [];
+                        if (gridMaster) gridMaster.redraw(true);
+                    }).catch(e => console.error('[w_ja990c] retrieveMultiple error:', e));
+                }
+                return Promise.resolve();
+            }
+
+            // formatDateVal, formatDateTimeVal은 common.js 전역 함수 사용
+            // createDddw2ColFormatter는 f_dddwctl.get2ColItemFormatter 사용
+            function createDddw2ColFormatter(codeWidth, codeTitle, nameTitle) {
+                return (window.f_dddwctl && typeof window.f_dddwctl.get2ColItemFormatter === 'function')
+                    ? window.f_dddwctl.get2ColItemFormatter(codeWidth, codeTitle, nameTitle)
+                    : null;
+            }
+
+            function getDddwOptions(dddwKey) {
+                const list = dddwOptionsMap[dddwKey] || [];
+                return list.map(item => {
+                    const code = (item.code != null ? item.code : (item.SEBU_CD != null ? item.SEBU_CD : (item.cd != null ? item.cd : ''))).toString().trim();
+                    const name = (item.name != null ? item.name : (item.SEBU_CD_NM != null ? item.SEBU_CD_NM : (item.dscr != null ? item.dscr : code))).toString().trim();
+                    return { 
+                        label: name, 
+                        value: code,
+                        code: code,
+                        name: name
+                    };
+                });
+            }
+
+            function getDddwLabel(dddwKey, codeVal) {
+                if (codeVal == null || codeVal === "") return "";
+                if (typeof window.f_dddwctl === 'function' && typeof window.f_dddwctl.getLabel === 'function') {
+                    return window.f_dddwctl.getLabel(dddwOptionsMap, dddwKey, codeVal);
+                }
+                const list = dddwOptionsMap[dddwKey] || [];
+                const found = list.find(item => {
+                    const c = (item.code != null ? item.code : (item.SEBU_CD != null ? item.SEBU_CD : item.cd));
+                    return String(c).trim() === String(codeVal).trim();
+                });
+                if (found) {
+                    return found.name != null ? found.name : (found.SEBU_CD_NM != null ? found.SEBU_CD_NM : found.dscr);
+                }
+                return String(codeVal);
+            }
+
+            // Master Columns (d_ja990c1.srd: 순서 및 타이틀, headerCssClass 적용)
+            const masterColumns = [
+                {
+                    title: "No.",
+                    headerSort: false,
+                    field: "fseq",
+                    formatter: "rownum",
+                    width: 50,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    frozen: true
+                },
+                {
+                    title: "삭제",
+                    field: "delYn",
+                    width: 55,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    formatter: function(cell) {
+                        const checked = cell.getValue() === "Y";
+                        return `<input type="checkbox" ${checked ? "checked" : ""} style="cursor: pointer;" />`;
+                    },
+                    cellClick: function(e, cell) {
+                        aamsCellEdit(e, cell);
+                        const current = cell.getValue() === "Y" ? "0" : "Y";
+                        cell.setValue(current);
+                        cell.getRow().update({ isUpdated: true });
+                    }
+                },
+                {
+                    title: "발행국가",
+                    field: "balhNation",
+                    width: 80,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    editor: "input",
+                    cellClick: aamsCellEdit
+                },
+                {
+                    title: "발행기관",
+                    field: "balhCo",
+                    width: 85,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    headerCssClass: "col-hdr-blue",
+                    cssClass: "cell-text-blue",
+                    editor: function(cell) {
+                        return cell.getRow().getData().isNew ? "input" : false;
+                    },
+                    cellClick: aamsCellEdit
+                },
+                {
+                    title: "발행기관명",
+                    field: "balhNm",
+                    minWidth: 200,
+                    hozAlign: "left",
+                    headerHozAlign: "center",
+                    headerCssClass: "col-hdr-blue",
+                    cssClass: "cell-text-blue",
+                    editor: "input",
+                    cellClick: aamsCellEdit
+                },
+                {
+                    title: "결산월",
+                    field: "gyulMm",
+                    width: 70,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    editor: "input",
+                    cellClick: aamsCellEdit
+                },
+                {
+                    title: "거래정지",
+                    field: "trStopGb",
+                    width: 100,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    formatter: function(cell) {
+                        return getDddwLabel('tr_stop_gb', cell.getValue());
+                    },
+                    editor: "list",
+                    editorParams: {
+                        values: function() {
+                            return getDddwOptions('tr_stop_gb');
+                        },
+                        itemFormatter: createDddw2ColFormatter(45, "코드", "구분명")
+                    },
+                    cellClick: aamsCellEdit
+                },
+                {
+                    title: "소속구분",
+                    field: "sosokGb",
+                    width: 110,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    formatter: function(cell) {
+                        return getDddwLabel('sosok_gb', cell.getValue());
+                    },
+                    editor: "list",
+                    editorParams: {
+                        values: function() {
+                            return getDddwOptions('sosok_gb');
+                        },
+                        itemFormatter: createDddw2ColFormatter(45, "코드", "소속명")
+                    },
+                    cellClick: aamsCellEdit
+                },
+                {
+                    title: "액면",
+                    field: "aekm",
+                    width: 95,
+                    hozAlign: "right",
+                    headerHozAlign: "center",
+                    formatter: numFormatter,
+                    editor: "number",
+                    cellClick: aamsCellEdit
+                },
+                {
+                    title: "KOSCOM코드",
+                    field: "compCd",
+                    width: 105,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    editor: "input",
+                    cellClick: aamsCellEdit
+                },
+                {
+                    title: "발행기관분류",
+                    field: "grBalhGb",
+                    width: 110,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    editor: "input",
+                    cellClick: aamsCellEdit
+                },
+                {
+                    title: "발행코드(ISIN)",
+                    field: "isinCd",
+                    width: 120,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    headerCssClass: "col-hdr-red",
+                    cssClass: "cell-text-red",
+                    editor: "input",
+                    cellClick: aamsCellEdit
+                },
+                {
+                    title: "법인등록번호",
+                    field: "bubinNo",
+                    width: 130,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    editor: "input",
+                    cellClick: aamsCellEdit
+                },
+                {
+                    title: "부도일자",
+                    field: "budoYmd",
+                    width: 123,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    headerCssClass: "col-hdr-red",
+                    cssClass: "cell-text-red",
+                    formatter: window.aamsDatePickerFormatter,
+                    _calTitle: "부도일자 선택",
+                    _openCalendar: function(e, cell) {
+                        aamsCellEdit(e, cell);
+                        const row = cell.getRow();
+                        if (window.AamsCalendar && window.AamsCalendar.pickDate) {
+                            window.AamsCalendar.pickDate(row.getData().budoYmd, function(selectedDate) {
+                                row.update({ budoYmd: selectedDate, isUpdated: true });
+                            });
+                        }
+                    },
+                    editor: "date",
+                    cellClick: aamsCellEdit
+                }
+            ];
+
+            // Detail Columns (d_ja990c2.srd: 순서 및 타이틀, 체크박스 편집 적용)
+            const detailColumns = [
+                {
+                    title: "No.", headerSort: false,
+                    field: "fseq",
+                    formatter: "rownum",
+                    width: 50,
+                    hozAlign: "center",
+                    headerHozAlign: "center"
+                },
+                {
+                    title: "변경컬럼",
+                    field: "chgColumn",
+                    width: 140,
+                    hozAlign: "left",
+                    headerHozAlign: "center"
+                },
+                {
+                    title: "변경일시",
+                    field: "ymd",
+                    width: 160,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    formatter: cell => formatDateTimeVal(cell.getValue())
+                },
+                {
+                    title: "변경전자료",
+                    field: "bfData",
+                    minWidth: 160,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    headerCssClass: "col-hdr-muted",
+                    cssClass: "cell-text-muted"
+                },
+                {
+                    title: "변경후자료",
+                    field: "afData",
+                    minWidth: 160,
+                    hozAlign: "center",
+                    headerHozAlign: "center"
+                },
+                {
+                    title: "보유계정변경\n(정정분개)",
+                    field: "skt0bu",
+                    width: 110,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    formatter: function(cell) {
+                        const checked = cell.getValue() === "Y";
+                        const isEditable = cell.getRow().getData().chgColumn === "sosok_gb";
+                        return `<input type="checkbox" ${checked ? "checked" : ""} ${isEditable ? "" : "disabled"} style="cursor: ${isEditable ? 'pointer' : 'default'};" />`;
+                    },
+                    cellClick: function(e, cell) {
+                        const rowData = cell.getRow().getData();
+                        if (rowData.chgColumn === "sosok_gb") {
+                            aamsCellEdit(e, cell);
+                            const current = cell.getValue() === "Y" ? "N" : "Y";
+                            cell.setValue(current);
+                            cell.getRow().update({ isUpdated: true });
+                        }
+                    }
+                },
+                {
+                    title: "작업자",
+                    field: "updUser",
+                    width: 100,
+                    hozAlign: "center",
+                    headerHozAlign: "center"
+                }
+            ];
+
+            // Detail Synchronizer (Rule 8, 10)
+            function syncDetail(row, masterRowData) {
+                if (!row) return;
+                if (!row.isSelected || !row.isSelected()) {
+                    row.select();
+                }
+                const data = masterRowData || (row.getData ? row.getData() : null);
+                if (!data) return;
+
+                const currentKey = data.balhCo || "";
+                if (lastLoadedMasterKey === currentKey) return;
+                lastLoadedMasterKey = currentKey;
+                currentSelectedMaster = data;
+
+                const nameEl = pane ? pane.querySelector("#selected-balh-name") : document.getElementById("selected-balh-name");
+                if (nameEl) {
+                    nameEl.textContent = `${data.balhNm || ''} (${data.balhCo || ''})`;
+                }
+
+                loadDetailGrid(data.balhCo);
+            }
+
+            // Detail Grid Data Loader
+            function loadDetailGrid(balhCo) {
+                if (!gridDetail) return;
+
+                if (!balhCo) {
+                    gridDetail.clearData();
+                    return;
+                }
+
+                const url = `/api/daily/ja990c/detail?balhCo=${encodeURIComponent(balhCo)}`;
+
+                fetch(url)
+                    .then(res => res.json())
+                    .then(data => {
+                        gridDetail.setData(data || []);
+                    })
+                    .catch(err => {
+                        console.error("Failed to load detail history:", err);
+                        gridDetail.clearData();
+                    });
+            }
+
+            // Master Grid Data Loader
+            function loadMasterGrid() {
+                lastLoadedMasterKey = null;
+                currentSelectedMaster = null;
+                deletedMasterList = [];
+                historyLogList = [];
+                if (gridDetail) gridDetail.clearData();
+
+                const nameEl = pane ? pane.querySelector("#selected-balh-name") : document.getElementById("selected-balh-name");
+                if (nameEl) nameEl.textContent = "선택된 기관 없음";
+
+                const url = `/api/daily/ja990c/master`;
+
+                fetch(url)
+                    .then(res => res.json())
+                    .then(data => {
+                        gridMaster.setData(data || []);
+                    })
+                    .catch(err => {
+                        console.error("Failed to load master ja990c data:", err);
+                        gridMaster.clearData();
+                    });
+            }
+
+            // Initialization Function
+            function initGrids() {
+                ue_dddw_retrieve();
+
+                const masterEl = pane ? pane.querySelector("#ja990c-master-grid") : document.getElementById("ja990c-master-grid");
+                const detailEl = pane ? pane.querySelector("#ja990c-detail-grid") : document.getElementById("ja990c-detail-grid");
+
+                if (!masterEl || !detailEl) return;
+
+                // 1) Initialize Master Grid
+                gridMaster = new Tabulator(masterEl, {
+                    data: [],
+                    layout: "fitDataFill",
+                    selectableRows: 1,
+                    editTriggerEvent: "click",
+                    columns: masterColumns,
+                    height: "100%",
+                    initialSort: [
+                        { column: "delYn", dir: "asc" },
+                        { column: "balhCo", dir: "asc" }
+                    ],
+                    placeholder: "조회된 발행기관 목록이 없습니다.",
+                    cellEdited: function(cell) {
+                        const field = cell.getField();
+                        const oldVal = cell.getOldValue();
+                        const newVal = cell.getValue();
+                        const row = cell.getRow();
+                        const data = row.getData();
+
+                        if (oldVal !== newVal) {
+                            row.update({ isUpdated: true });
+                            if (!data.isNew) {
+                                // Record change history (like PowerBuilder itemchanged event)
+                                historyLogList.push({
+                                    balhCo: data.balhCo,
+                                    chgColumn: field,
+                                    bfData: String(oldVal || ''),
+                                    afData: String(newVal || ''),
+                                    skt0bu: (field === 'sosokGb') ? 'N' : 'N'
+                                });
+                            }
+                        }
+                    }
+                });
+
+                // Rule 8: Triple Fallback Row Selection for Master Grid
+                if (typeof setupTabulatorRowSelection === 'function') {
+                    setupTabulatorRowSelection(gridMaster, function(row, data) {
+                        syncDetail(row, data);
+                    });
+                }
+                gridMaster.on("rowClick", function(e, row) {
+                    syncDetail(row, row ? row.getData() : null);
+                });
+                gridMaster.on("rowSelectionChanged", function(data, rows) {
+                    if (rows && rows.length > 0) {
+                        syncDetail(rows[0], rows[0].getData());
+                    }
+                });
+
+                // Quick Search Handler
+                const searchInput = pane ? pane.querySelector("#filterSearchBalh") : document.getElementById("filterSearchBalh");
+                if (searchInput) {
+                    searchInput.addEventListener("input", function() {
+                        const val = searchInput.value.trim().toLowerCase();
+                        if (!val) {
+                            gridMaster.clearFilter();
+                        } else {
+                            gridMaster.setFilter(function(data) {
+                                const cd = (data.balhCo || "").toLowerCase();
+                                const nm = (data.balhNm || "").toLowerCase();
+                                return cd.includes(val) || nm.includes(val);
+                            });
+                        }
+                    });
+                }
+
+                // Dynamic Code Search Popup Handler for Filter
+                const btnFilterSearch = pane ? pane.querySelector("#btnFilterBalhSearch") : document.getElementById("btnFilterBalhSearch");
+                if (btnFilterSearch) {
+                    btnFilterSearch.addEventListener("click", function() {
+                        if (window.DynamicCodeSearch && typeof window.DynamicCodeSearch.openModal === 'function') {
+                            window.DynamicCodeSearch.openModal({
+                                columnNm: "balh_co",
+                                seq: 1,
+                                initialKeyword: searchInput ? searchInput.value.trim() : "",
+                                onSelect: function(code, name) {
+                                    if (searchInput) {
+                                        searchInput.value = name || code;
+                                        searchInput.dispatchEvent(new Event('input'));
+                                    }
+                                }
+                            });
+                        }
+                    });
+                }
+
+                // 2) Initialize Detail Grid
+                gridDetail = new Tabulator(detailEl, {
+                    data: [],
+                    layout: "fitDataFill",
+                    selectableRows: 1,
+                    editTriggerEvent: "click",
+                    columns: detailColumns,
+                    height: "100%",
+                    placeholder: "조회된 변경이력이 없습니다."
+                });
+
+                if (typeof setupTabulatorRowSelection === 'function') {
+                    setupTabulatorRowSelection(gridDetail);
+                }
+
+                // Splitter Initialization
+                if (window.AamsSplitter && typeof window.AamsSplitter.init === 'function') {
+                    window.AamsSplitter.init(pane);
+                }
+            }
+
+            // Input Function (신규 행 추가)
+            function inputRow() {
+                if (!gridMaster) return;
+                const newRowData = {
+                    balhNation: "KR",
+                    balhCo: "",
+                    balhNm: "",
+                    gyulMm: "12",
+                    trStopGb: "1",
+                    sosokGb: "B",
+                    aekm: null,
+                    delYn: null,
+                    isNew: true
+                };
+
+                gridMaster.addRow(newRowData, true).then(row => {
+                    row.select();
+                    syncDetail(row, newRowData);
+                    setTimeout(() => {
+                        const cell = row.getCell("balhCo");
+                        if (cell) cell.edit();
+                    }, 100);
+                });
+            }
+
+            // Delete Function (삭제 처리)
+            function deleteRow() {
+                if (!gridMaster) return;
+                const selectedRows = gridMaster.getSelectedRows();
+                if (!selectedRows || selectedRows.length === 0) {
+                    if (typeof showToast === "function") showToast("삭제할 행을 선택해주세요.", "warning");
+                    return;
+                }
+
+                const row = selectedRows[0];
+                const data = row.getData();
+
+                const doDelete = function() {
+                    if (data.isNew) {
+                        row.delete();
+                    } else {
+                        deletedMasterList.push(data);
+                        row.delete();
+                    }
+                    if (typeof showToast === "function") showToast("행이 삭제되었습니다. 저장 버튼을 누르면 최종 반영됩니다.", "info");
+                };
+
+                if (confirm("선택한 발행기관을 삭제하시겠습니까?")) {
+                    doDelete();
+                }
+            }
+
+            // Save Function (Rule 9)
+            function save() {
+                if (!gridMaster) return;
+
+                const masterRows = gridMaster.getData();
+                const insertedList = masterRows.filter(r => r.isNew);
+                const updatedList = masterRows.filter(r => !r.isNew && r.isUpdated);
+
+                if (insertedList.length === 0 && updatedList.length === 0 && deletedMasterList.length === 0) {
+                    if (typeof showToast === "function") showToast("수정 또는 변경된 데이터가 없습니다.", "warning");
+                    return;
+                }
+
+                // Validation
+                for (const item of insertedList) {
+                    if (!item.balhCo || item.balhCo.trim() === "") {
+                        if (typeof showToast === "function") showToast("발행기관코드를 입력해주세요.", "warning");
+                        return;
+                    }
+                    if (!item.balhNm || item.balhNm.trim() === "") {
+                        if (typeof showToast === "function") showToast("발행기관명을 입력해주세요.", "warning");
+                        return;
+                    }
+                }
+
+                const saveDto = {
+                    insertedList: insertedList,
+                    updatedList: updatedList,
+                    deletedList: deletedMasterList,
+                    historyList: historyLogList
+                };
+
+                const doSave = function() {
+                    fetch("/api/daily/ja990c/save", {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify(saveDto)
+                    })
+                    .then(res => res.json())
+                    .then(res => {
+                        if (res.success) {
+                            if (typeof showToast === "function") {
+                                showToast("발행기관 정보가 저장되었습니다.", "success");
+                            }
+                            loadMasterGrid();
+                        } else {
+                            if (typeof showToast === "function") {
+                                showToast(res.message || "저장 중 오류가 발생했습니다.", "error");
+                            }
+                        }
+                    })
+                    .catch(err => {
+                        console.error("Failed to save ja990c:", err);
+                        if (typeof showToast === "function") {
+                            showToast("저장 통신 오류가 발생했습니다.", "error");
+                        }
+                    });
+                };
+
+                doSave();
+            }
+
+            // Toolbar Contract Binding (Rule 9)
+            if (pane) {
+                pane.onSearch = function() {
+                    loadMasterGrid();
+                };
+                pane.onInput = function() {
+                    inputRow();
+                };
+                pane.onDelete = function() {
+                    deleteRow();
+                };
+                pane.onSave = function() {
+                    save();
+                };
+                pane.onCorpGrChange = function(newCorpGr) {
+                    currentSelectedMaster = null;
+                    lastLoadedMasterKey = null;
+                    ue_dddw_retrieve(newCorpGr);
+                };
+                pane.onRefresh = function() {
+                    if (gridMaster) gridMaster.clearData();
+                    if (gridDetail) gridDetail.clearData();
+                    currentSelectedMaster = null;
+                    lastLoadedMasterKey = null;
+                    if (typeof showToast === "function") {
+                        showToast("화면이 초기화되었습니다.", "info");
+                    }
+                };
+            }
+
+            // Rule 11: Single Entry Point (isInitialized guard)
+            function startInit() {
+                if (isInitialized) return;
+                isInitialized = true;
+                initGrids();
+                setTimeout(() => {
+                    loadMasterGrid();
+                }, 100);
+            }
+
+            if (document.readyState === "complete" || document.readyState === "interactive") {
+                startInit();
+            } else {
+                document.addEventListener("DOMContentLoaded", startInit);
+            }
+
+        })();
+    </script>
+</div>
+</html>

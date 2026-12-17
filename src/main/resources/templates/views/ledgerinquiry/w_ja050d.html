@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<!--
+    W_JA050D: 분개장 출력 (wt_listole)
+    PowerBuilder 원본:
+      - w_ja050d.srw (eb_direct_retrieve = true)
+      - dw_c: dc_ymd_dddw2 (dddw: corp_gr, ymd: 기준일자, dddw2: sell_co)
+      - ole_rd: rd_ja050d.mrd (corp_gr, ymd[yyyymmdd], mg_cd)
+-->
+<div class="view-container layout-single ja050d-container layout-mobile-stack-container"
+     th:fragment="ja050dView"
+     data-pgm-id="W_JA050D"
+     th:data-corp-gr="${corpGr}">
+
+    <style>
+        .ja050d-container .filter-dc-ymd-dddw2 {
+            display: contents;
+        }
+        .ja050d-container .filter-item:has(#filterDddw1) {
+            order: 1;
+        }
+        .ja050d-container .filter-item:has(#filterYmd) {
+            order: 2;
+        }
+        .ja050d-container .filter-item:has(#filterDddw2) {
+            order: 3;
+        }
+    </style>
+
+    <!-- 1. 상단 공통 툴바 -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- 2. 상단 필터 바 (dc_ymd_dddw2: 기준일자, 운용사, 증권사) -->
+    <div class="filter-bar">
+        <div class="filter-left">
+            <th:block th:replace="~{fragments/filter/dc_ymd_dddw2 :: filter(labelYmd='기준일자', labelDddw1='운용사', labelDddw2='증권사')}"></th:block>
+        </div>
+    </div>
+
+    <!-- 3. 단일 리포트 뷰어 패널 (rd_ja050d.mrd) -->
+    <div class="report-container-panel">
+        <div th:replace="~{fragments/report/report_viewer :: reportViewerPane(reportTitle='기준가재계산내역출력', defaultStatus='조회 대기 중')}"></div>
+    </div>
+
+    <!-- 4. 모바일 리포트 팝업 모달 -->
+    <div th:replace="~{fragments/report/report_viewer :: reportMobileModal('ja050dReportMobileModal', '기준가재계산내역출력')}"></div>
+
+    <script th:inline="javascript">
+        (function () {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+            if (!pane) return;
+
+            const serverCorpGr = /*[[${corpGr}]]*/ '';
+            const initialYmd = /*[[${initialYmd}]]*/ '';
+            const isAdminOrAams = /*[[${isAdminOrAams}]]*/ false;
+
+            const ymdInput = pane.querySelector('#filterYmd');
+            const corpSelect = pane.querySelector('#filterDddw1');
+            const mgSelect = pane.querySelector('#filterDddw2');
+
+            if (ymdInput && initialYmd && !ymdInput.value) {
+                ymdInput.value = initialYmd;
+            }
+
+            function getCorpGr() {
+                if (corpSelect && corpSelect.value) {
+                    return corpSelect.value.trim();
+                }
+                if (typeof window.resolveCorpGr === 'function') {
+                    return window.resolveCorpGr(pane, serverCorpGr);
+                }
+                return (pane.getAttribute('data-corp-gr') || serverCorpGr || '').trim();
+            }
+
+            function getYmd(fmt) {
+                if (typeof window.getFilterYmd === 'function') {
+                    return window.getFilterYmd(pane, fmt || 'YYYYMMDD');
+                }
+                const val = ymdInput ? (ymdInput.value || '') : '';
+                if (!val) return '';
+                if (fmt === 'YYYY.MM.DD') return val.replace(/-/g, '.');
+                return val.replace(/[-.]/g, '');
+            }
+
+            function getMgCd() {
+                return (mgSelect && mgSelect.value) ? mgSelect.value : '%';
+            }
+
+            function getMgNm() {
+                if (mgSelect && mgSelect.selectedIndex >= 0 && mgSelect.options[mgSelect.selectedIndex]) {
+                    return mgSelect.options[mgSelect.selectedIndex].textContent.trim();
+                }
+                return '전체';
+            }
+
+            function getFilterData() {
+                return {
+                    corpGr: getCorpGr(),
+                    ymd: getYmd('YYYYMMDD'),
+                    dotYmd: getYmd('YYYY.MM.DD'),
+                    mgCd: getMgCd(),
+                    mgNm: getMgNm()
+                };
+            }
+
+            const reportViewer = (window.AamsReport && typeof window.AamsReport.bindViewer === 'function')
+                ? window.AamsReport.bindViewer(pane, {
+                    reportFile: 'rd_ja050d.mrd',
+                    modalId: 'ja050dReportMobileModal',
+                    zoom: '120',
+                    getCorpGr: function () {
+                        return getCorpGr();
+                    },
+                    buildParams: function (data) {
+                        const d = data || getFilterData();
+                        return {
+                            corp_gr: d.corpGr,
+                            ymd: d.ymd,
+                            mg_cd: d.mgCd
+                        };
+                    },
+                    getTitle: function (data) {
+                        const d = data || getFilterData();
+                        return '기준가재계산내역출력 (' + (d.mgNm || '전체') + ')';
+                    },
+                    getStatus: function (data) {
+                        const d = data || getFilterData();
+                        return '기준일자: ' + (d.dotYmd || d.ymd) + ' | 증권사: ' + (d.mgNm || '전체');
+                    },
+                    getDownloadName: function (data) {
+                        const d = data || getFilterData();
+                        const invalidFileChars = new RegExp('[\\\\/:*?"<>|]', 'g');
+                        const safeMg = (d.mgNm || '전체').trim().replace(invalidFileChars, '_');
+                        return (d.ymd || '') + '_기준가재계산내역_' + safeMg;
+                    }
+                })
+                : null;
+
+            async function loadSellCoDropdown(targetCorpGr) {
+                if (!mgSelect || typeof window.f_dddwctl !== 'function') return;
+                try {
+                    await window.f_dddwctl(mgSelect, 'sell_co', targetCorpGr, '%,전체,', 1, '', { defaultVal: '%' });
+                } catch (e) {
+                    console.warn('[W_JA050D] sell_co dddw error:', e);
+                }
+            }
+
+            async function loadDropdowns() {
+                const baseCorpGr = (typeof window.resolveCorpGr === 'function')
+                    ? window.resolveCorpGr(pane, serverCorpGr)
+                    : (pane.getAttribute('data-corp-gr') || serverCorpGr || '').trim();
+
+                if (corpSelect && typeof window.f_dddwctl === 'function') {
+                    try {
+                        await window.f_dddwctl(corpSelect, 'corp_gr', baseCorpGr, '', 1, '', { defaultVal: baseCorpGr });
+                        if (baseCorpGr) {
+                            corpSelect.value = baseCorpGr;
+                        }
+                        if (!isAdminOrAams) {
+                            corpSelect.disabled = true;
+                        }
+                    } catch (e) {
+                        console.warn('[W_JA050D] corp_gr dddw error:', e);
+                    }
+                }
+
+                await loadSellCoDropdown(getCorpGr());
+            }
+
+            function retrieveReport(isUserAction) {
+                if (!reportViewer) return;
+                const data = getFilterData();
+                if (!data.corpGr || !data.ymd) return;
+
+                const isMobile = window.AamsReport && typeof window.AamsReport.isMobileView === 'function'
+                    ? window.AamsReport.isMobileView(pane)
+                    : (window.innerWidth <= 876);
+
+                if (isMobile && isUserAction) {
+                    reportViewer.openMobile(data);
+                } else {
+                    reportViewer.loadPreview(data);
+                }
+            }
+
+            if (corpSelect) {
+                corpSelect.addEventListener('change', async function () {
+                    await loadSellCoDropdown(getCorpGr());
+                });
+            }
+
+            pane.onSearch = function () {
+                retrieveReport(true);
+            };
+
+            pane.onExcel = function () {
+                if (reportViewer) {
+                    reportViewer.exportFormat('excel');
+                }
+            };
+
+            pane.onRefresh = pane.onClear = function () {
+                loadDropdowns().then(function () {
+                    retrieveReport(false);
+                });
+                if (typeof showToast === 'function') {
+                    showToast('화면이 초기화되었습니다.', 'info');
+                }
+            };
+
+            pane.onCorpGrChange = function (newCorpGr) {
+                pane.setAttribute('data-corp-gr', newCorpGr || '');
+                if (corpSelect && newCorpGr) {
+                    corpSelect.value = newCorpGr;
+                }
+                loadSellCoDropdown(getCorpGr()).then(function () {
+                    retrieveReport(false);
+                });
+            };
+
+            // 초기화 및 진입 시 자동 조회 (w_ja050d.srw: eb_direct_retrieve = true)
+            loadDropdowns().then(function () {
+                retrieveReport(false);
+            });
+        })();
+    </script>
+</div>
+</html>

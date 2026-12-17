@@ -1,0 +1,1508 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<!--
+    W_JA035: 해외 파생/선물/옵션 종목등록 (wt_tab)
+      - dw_c: visible=false
+      - Tab 1 (u_ja035t1): 외화파생(9) (d_ja035t1a + d_ja035t1b)
+      - Tab 2 (u_ja035t2): 해외선물/옵션(A) (d_ja035t2a + d_ja035t2b)
+      - eb_direct_retrieve = true, is_date_nation = "US"
+-->
+<div class="view-container layout-split ja035-container layout-mobile-stack-container"
+     th:fragment="ja035View"
+     th:data-work-date="${workDate}"
+     data-nation-cd="US"
+     style="position: relative; display: flex; flex-direction: column; height: 100%; width: 100%; overflow: hidden;">
+
+    <style>
+        .ja035-container .ja035-tabs-bar {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            padding: 6px 10px 0 10px;
+            background: #f8fafc;
+            border-bottom: 1px solid #cbd5e1;
+            flex-shrink: 0;
+        }
+        .ja035-container .ja035-tab-btn {
+            padding: 6px 14px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #475569;
+            background: #e2e8f0;
+            border: 1px solid #cbd5e1;
+            border-bottom: none;
+            border-radius: 6px 6px 0 0;
+            cursor: pointer;
+            transition: background 0.15s ease, color 0.15s ease;
+        }
+        .ja035-container .ja035-tab-btn.active {
+            background: #ffffff;
+            color: #1d4ed8;
+            border-color: #cbd5e1;
+            position: relative;
+            top: 1px;
+            padding-bottom: 7px;
+        }
+        .ja035-container .ja035-tab-panel {
+            display: none;
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow: hidden;
+        }
+        .ja035-container .ja035-tab-panel.active {
+            display: flex;
+            flex-direction: column;
+        }
+        .ja035-container .ja035-tab-panel > .split-body {
+            flex: 1 1 auto;
+            min-height: 0;
+            height: 100%;
+        }
+        .ja035-container .pane-left,
+        .ja035-container .pane-right {
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+            min-height: 0;
+        }
+        .ja035-container .pane-left > .pane-body,
+        .ja035-container .pane-right > .pane-body {
+            flex: 1 1 auto;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+        }
+        .ja035-container .pane-left .grid-table-wrapper {
+            flex: 1 1 auto;
+            min-height: 0;
+            height: 100%;
+        }
+        .ja035-container .ja035-form-wrap {
+            padding: 10px 12px;
+            overflow-y: auto;
+            height: 100%;
+            box-sizing: border-box;
+        }
+        .ja035-container .ja035-form-grid {
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+        }
+        .ja035-container .ja035-field {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 0;
+        }
+        .ja035-container .ja035-field label {
+            flex: 0 0 96px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #334155;
+            text-align: right;
+            white-space: nowrap;
+        }
+        .ja035-container .ja035-field input,
+        .ja035-container .ja035-field select,
+        .ja035-container .ja035-field .dddw-select-custom {
+            flex: 1 1 auto;
+            min-width: 0;
+        }
+        .ja035-container .ja035-field input,
+        .ja035-container .ja035-field select {
+            height: 28px;
+            padding: 2px 8px;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            font-size: 12px;
+            background: #ffffff;
+            color: #1e293b;
+            box-sizing: border-box;
+        }
+        .ja035-container .ja035-field input[readonly],
+        .ja035-container .ja035-field input:disabled,
+        .ja035-container .ja035-field select:disabled {
+            background: #f1f5f9;
+            color: #64748b;
+            cursor: not-allowed;
+        }
+        .ja035-container .ja035-field .dddw-select-custom .dddw-select-btn {
+            width: 100%;
+            height: 28px;
+            font-size: 12px;
+        }
+        .ja035-container .ja035-field .dddw-select-custom.disabled .dddw-select-btn {
+            background: #f1f5f9;
+            color: #64748b;
+            cursor: not-allowed;
+        }
+        .ja035-container .ja035-field input.text-right {
+            text-align: right;
+        }
+        .ja035-container .ja035-addon-wrap {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            flex: 1 1 auto;
+            min-width: 0;
+        }
+        @media (max-width: 876px) {
+            .ja035-container .pane-right,
+            .ja035-container .split-gutter-h {
+                display: none !important;
+            }
+            .ja035-container .pane-left {
+                flex: 1 1 auto !important;
+                width: 100% !important;
+                height: calc(100vh - 210px) !important;
+                min-height: 340px !important;
+            }
+            .ja035-container .ja035-field label {
+                flex: 0 0 92px;
+                text-align: left;
+            }
+        }
+        .ja035-mobile-modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            background: rgba(15, 23, 42, 0.5);
+            align-items: center;
+            justify-content: center;
+            padding: 12px;
+        }
+        .ja035-mobile-modal.open {
+            display: flex;
+        }
+        .ja035-mobile-modal-dialog {
+            width: 100%;
+            max-width: 520px;
+            max-height: 90vh;
+            background: #ffffff;
+            border-radius: 8px;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .ja035-mobile-modal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px 14px;
+            background: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
+            font-size: 14px;
+            font-weight: 700;
+            color: #1e293b;
+        }
+        .ja035-mobile-modal-body {
+            flex: 1 1 auto;
+            overflow-y: auto;
+            padding: 12px;
+        }
+        .ja035-mobile-modal-footer {
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+            padding: 10px 14px;
+            border-top: 1px solid #e2e8f0;
+            background: #f8fafc;
+        }
+    </style>
+
+    <div class="view-toolbar" style="position: relative; z-index: 2;">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <div class="ja035-tabs-bar" role="tablist" style="justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+        <div style="display: flex; align-items: center; gap: 4px;">
+            <button type="button" class="ja035-tab-btn active" data-tab="9" role="tab" aria-selected="true">외화파생(9)</button>
+            <button type="button" class="ja035-tab-btn" data-tab="A" role="tab" aria-selected="false">해외선물/옵션(A)</button>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; padding-bottom: 4px;">
+            <span id="ja035TotalCountBadge" style="font-size: 12px; font-weight: 600; color: #1d4ed8; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 999px; padding: 2px 10px; white-space: nowrap;">총 0건</span>
+            <input type="text" id="ja035KeywordInput" placeholder="종목코드 / 종목명 검색 (Enter)" autocomplete="off"
+                   style="height: 26px; width: 200px; padding: 2px 8px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; background: #ffffff;">
+        </div>
+    </div>
+
+    <!-- TAB 1: 외화파생(9) -->
+    <div class="ja035-tab-panel active" id="ja035Tab9" data-tab-panel="9">
+        <div class="layout-split-h split-body layout-mobile-stack" data-split-key="W_JA035_T1" data-default-ratio="68:32">
+            <div class="split-pane pane-left">
+                <div class="pane-header">
+                    <span class="pane-title">외화파생(9) 목록</span>
+                </div>
+                <div class="pane-body">
+                    <div class="grid-table-wrapper">
+                        <div id="gridJa035T1" class="tabulator-aams-grid"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="split-gutter-h" title="크기 조절"></div>
+
+            <div class="split-pane pane-right">
+                <div class="pane-header">
+                    <span class="pane-title">종목 상세 정보</span>
+                </div>
+                <div class="pane-body" id="ja035T1DesktopHost">
+                    <div class="ja035-form-wrap" id="ja035T1FormWrap">
+                        <form class="ja035-form-grid" id="ja035T1Form" onsubmit="return false;">
+                            <div class="ja035-field">
+                                <label for="t1_jmCd">종목코드</label>
+                                <input type="text" id="t1_jmCd" data-field="jmCd" maxlength="20" autocomplete="off">
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_jmNm">종목명</label>
+                                <input type="text" id="t1_jmNm" data-field="jmNm" maxlength="100" autocomplete="off">
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_stockGb">거래소</label>
+                                <select id="t1_stockGb" data-field="stockGb"></select>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_balhNation">발행국가</label>
+                                <select id="t1_balhNation" data-field="balhNation"></select>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_currency">통화</label>
+                                <select id="t1_currency" data-field="currency"></select>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_sangjYmd">상장일자</label>
+                                <div class="ja035-addon-wrap">
+                                    <input type="text" id="t1_sangjYmd" data-field="sangjYmd" placeholder="YYYY-MM-DD" maxlength="10" autocomplete="off">
+                                    <button type="button" class="btn-grid-addon btn-calendar" data-cal-for="sangjYmd" title="상장일자 선택">
+                                        <i class="fa-regular fa-calendar"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_balhYmd">발행일자</label>
+                                <div class="ja035-addon-wrap">
+                                    <input type="text" id="t1_balhYmd" data-field="balhYmd" placeholder="YYYY-MM-DD" maxlength="10" autocomplete="off">
+                                    <button type="button" class="btn-grid-addon btn-calendar" data-cal-for="balhYmd" title="발행일자 선택">
+                                        <i class="fa-regular fa-calendar"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_sanghwYmd">상환일자</label>
+                                <div class="ja035-addon-wrap">
+                                    <input type="text" id="t1_sanghwYmd" data-field="sanghwYmd" placeholder="YYYY-MM-DD" maxlength="10" autocomplete="off">
+                                    <button type="button" class="btn-grid-addon btn-calendar" data-cal-for="sanghwYmd" title="상환일자 선택">
+                                        <i class="fa-regular fa-calendar"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_sjGb">종목구분</label>
+                                <select id="t1_sjGb" data-field="sjGb"></select>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_lsyYmd">최종결제일</label>
+                                <div class="ja035-addon-wrap">
+                                    <input type="text" id="t1_lsyYmd" data-field="lsyYmd" placeholder="YYYY-MM-DD" maxlength="10" autocomplete="off">
+                                    <button type="button" class="btn-grid-addon btn-calendar" data-cal-for="lsyYmd" title="최종결제일 선택">
+                                        <i class="fa-regular fa-calendar"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_unitAek">단위승수</label>
+                                <input type="number" step="any" id="t1_unitAek" data-field="unitAek" class="text-right" autocomplete="off">
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_hangsaGa">행사가격</label>
+                                <input type="number" step="any" id="t1_hangsaGa" data-field="hangsaGa" class="text-right" autocomplete="off">
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_jasan">파생자산</label>
+                                <select id="t1_jasan" data-field="jasan"></select>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_jasanAttr">자산분류</label>
+                                <select id="t1_jasanAttr" data-field="jasanAttr"></select>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_fen0118">FX보고코드</label>
+                                <select id="t1_fen0118" data-field="fen0118"></select>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_isinCd">ISIN코드</label>
+                                <input type="text" id="t1_isinCd" data-field="isinCd" maxlength="40" autocomplete="off">
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_sedol">SEDOL</label>
+                                <input type="text" id="t1_sedol" data-field="sedol" maxlength="20" autocomplete="off">
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_blbgTckr">블룸버그</label>
+                                <input type="text" id="t1_blbgTckr" data-field="blbgTckr" maxlength="20" autocomplete="off">
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_sigaAgent">시가평가주체</label>
+                                <select id="t1_sigaAgent" data-field="sigaAgent"></select>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_changeCurrency">매도통화</label>
+                                <select id="t1_changeCurrency" data-field="changeCurrency"></select>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_changeExRt">매도약정환율</label>
+                                <input type="number" step="any" id="t1_changeExRt" data-field="changeExRt" class="text-right" autocomplete="off">
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_changeJmCd">매도결제종목</label>
+                                <div class="ja035-addon-wrap">
+                                    <input type="text" id="t1_changeJmCd" data-field="changeJmCd" maxlength="12" autocomplete="off">
+                                    <button type="button" class="btn-grid-addon btn-search" id="t1_searchChangeJmBtn" title="매도결제종목 검색">
+                                        <i class="fa-solid fa-magnifying-glass"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t1_xxChangeJmCd">매도결제종목명</label>
+                                <input type="text" id="t1_xxChangeJmCd" data-field="xxChangeJmCd" readonly>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- TAB 2: 해외선물/옵션(A) -->
+    <div class="ja035-tab-panel" id="ja035TabA" data-tab-panel="A">
+        <div class="layout-split-h split-body layout-mobile-stack" data-split-key="W_JA035_T2" data-default-ratio="68:32">
+            <div class="split-pane pane-left">
+                <div class="pane-header">
+                    <span class="pane-title">해외선물/옵션(A) 목록</span>
+                </div>
+                <div class="pane-body">
+                    <div class="grid-table-wrapper">
+                        <div id="gridJa035T2" class="tabulator-aams-grid"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="split-gutter-h" title="크기 조절"></div>
+
+            <div class="split-pane pane-right">
+                <div class="pane-header">
+                    <span class="pane-title">종목 상세 정보</span>
+                </div>
+                <div class="pane-body" id="ja035T2DesktopHost">
+                    <div class="ja035-form-wrap" id="ja035T2FormWrap">
+                        <form class="ja035-form-grid" id="ja035T2Form" onsubmit="return false;">
+                            <div class="ja035-field">
+                                <label for="t2_jmCd">종목코드</label>
+                                <input type="text" id="t2_jmCd" data-field="jmCd" maxlength="20" autocomplete="off">
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t2_stockGb">거래소</label>
+                                <select id="t2_stockGb" data-field="stockGb"></select>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t2_jmNm">종목명</label>
+                                <input type="text" id="t2_jmNm" data-field="jmNm" maxlength="100" autocomplete="off">
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t2_balhNation">발행국가</label>
+                                <select id="t2_balhNation" data-field="balhNation"></select>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t2_currency">통화</label>
+                                <select id="t2_currency" data-field="currency"></select>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t2_sangjYmd">상장일자</label>
+                                <div class="ja035-addon-wrap">
+                                    <input type="text" id="t2_sangjYmd" data-field="sangjYmd" placeholder="YYYY-MM-DD" maxlength="10" autocomplete="off">
+                                    <button type="button" class="btn-grid-addon btn-calendar" data-cal-for="sangjYmd" title="상장일자 선택">
+                                        <i class="fa-regular fa-calendar"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t2_balhYmd">발행일자</label>
+                                <div class="ja035-addon-wrap">
+                                    <input type="text" id="t2_balhYmd" data-field="balhYmd" placeholder="YYYY-MM-DD" maxlength="10" autocomplete="off">
+                                    <button type="button" class="btn-grid-addon btn-calendar" data-cal-for="balhYmd" title="발행일자 선택">
+                                        <i class="fa-regular fa-calendar"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t2_sanghwYmd">상환일자</label>
+                                <div class="ja035-addon-wrap">
+                                    <input type="text" id="t2_sanghwYmd" data-field="sanghwYmd" placeholder="YYYY-MM-DD" maxlength="10" autocomplete="off">
+                                    <button type="button" class="btn-grid-addon btn-calendar" data-cal-for="sanghwYmd" title="상환일자 선택">
+                                        <i class="fa-regular fa-calendar"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t2_sjGb">종목구분</label>
+                                <select id="t2_sjGb" data-field="sjGb"></select>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t2_lsyYmd">최종결제일</label>
+                                <div class="ja035-addon-wrap">
+                                    <input type="text" id="t2_lsyYmd" data-field="lsyYmd" placeholder="YYYY-MM-DD" maxlength="10" autocomplete="off">
+                                    <button type="button" class="btn-grid-addon btn-calendar" data-cal-for="lsyYmd" title="최종결제일 선택">
+                                        <i class="fa-regular fa-calendar"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t2_unitAek">단위승수</label>
+                                <input type="number" step="any" id="t2_unitAek" data-field="unitAek" class="text-right" autocomplete="off">
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t2_hangsaGa">행사가격</label>
+                                <input type="number" step="any" id="t2_hangsaGa" data-field="hangsaGa" class="text-right" autocomplete="off">
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t2_jasan">파생자산</label>
+                                <select id="t2_jasan" data-field="jasan"></select>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t2_sigaAgent">시가평가주체</label>
+                                <select id="t2_sigaAgent" data-field="sigaAgent"></select>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t2_jasanAttr">자산분류</label>
+                                <select id="t2_jasanAttr" data-field="jasanAttr"></select>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t2_isinCd">ISIN코드</label>
+                                <input type="text" id="t2_isinCd" data-field="isinCd" maxlength="40" autocomplete="off">
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t2_sedol">SEDOL</label>
+                                <input type="text" id="t2_sedol" data-field="sedol" maxlength="20" autocomplete="off">
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t2_blbgTckr">블룸버그</label>
+                                <input type="text" id="t2_blbgTckr" data-field="blbgTckr" maxlength="20" autocomplete="off">
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t2_upjGb">헷지업종분류</label>
+                                <select id="t2_upjGb" data-field="upjGb"></select>
+                            </div>
+                            <div class="ja035-field">
+                                <label for="t2_fen0118">FX보고코드</label>
+                                <select id="t2_fen0118" data-field="fen0118"></select>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 로딩 오버레이 (공통 카드 팝업) -->
+    <div id="ja035LoadingOverlay" class="view-loading-overlay d-none" aria-live="polite" aria-busy="true">
+        <div class="view-loading-card">
+            <div class="view-loading-spinner">
+                <i class="fa-solid fa-circle-notch fa-spin"></i>
+            </div>
+            <div class="view-loading-title">데이터 로딩 중</div>
+            <div id="ja035LoadingDesc" class="view-loading-desc">
+                데이터를 불러오고 있습니다...
+            </div>
+            <div class="view-loading-sub">
+                데이터 건수가 많을 경우 수 초가 소요될 수 있습니다.
+            </div>
+        </div>
+    </div>
+
+    <!-- 모바일 상세 편집 모달 -->
+    <div class="ja035-mobile-modal" id="ja035MobileModal" role="dialog" aria-modal="true" aria-label="종목 상세 정보">
+        <div class="ja035-mobile-modal-dialog">
+            <div class="ja035-mobile-modal-header">
+                <span id="ja035MobileModalTitle">종목 상세 정보</span>
+                <button type="button" class="t-btn" id="ja035MobileCloseBtn" title="닫기">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div class="ja035-mobile-modal-body" id="ja035MobileModalBody"></div>
+            <div class="ja035-mobile-modal-footer">
+                <button type="button" class="t-btn" id="ja035MobileRefreshBtn">
+                    <i class="fa-solid fa-rotate-right"></i> 새로고침
+                </button>
+                <button type="button" class="t-btn btn-primary" id="ja035MobileSaveBtn">
+                    <i class="fa-solid fa-floppy-disk"></i> 저장
+                </button>
+                <button type="button" class="t-btn" id="ja035MobileOkBtn">닫기</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    (function () {
+        const script = document.currentScript;
+        const pane = script && (script.closest('.tab-pane') || script.closest('.view-container'));
+        if (!pane) return;
+
+        const viewEl = pane.classList.contains('ja035-container')
+            ? pane
+            : pane.querySelector('.ja035-container');
+        if (!viewEl) return;
+
+        const api = '/api/foreignassetmanagement/ja035';
+        const workDate = viewEl.dataset.workDate || '';
+        const mobileModal = viewEl.querySelector('#ja035MobileModal');
+        const mobileModalBody = viewEl.querySelector('#ja035MobileModalBody');
+        const mobileModalTitle = viewEl.querySelector('#ja035MobileModalTitle');
+        const loadingOverlay = viewEl.querySelector('#ja035LoadingOverlay');
+        const loadingDesc = viewEl.querySelector('#ja035LoadingDesc');
+        const keywordInput = viewEl.querySelector('#ja035KeywordInput');
+        const totalCountBadge = viewEl.querySelector('#ja035TotalCountBadge');
+
+        function setLoading(show, message) {
+            if (!loadingOverlay) return;
+            if (show) {
+                if (loadingDesc && message) loadingDesc.textContent = message;
+                loadingOverlay.classList.remove('d-none');
+            } else {
+                loadingOverlay.classList.add('d-none');
+            }
+        }
+
+        function updateCountBadge() {
+            if (!totalCountBadge) return;
+            const st = tabState[activeTab];
+            const cnt = st && st.totalCount != null ? Number(st.totalCount) : 0;
+            totalCountBadge.textContent = '총 ' + cnt.toLocaleString('ko-KR') + '건';
+        }
+
+        let initialized = false;
+        let activeTab = '9';
+        let dddwLoaded = false;
+
+        // DDDW 공유 저장소
+        let dddw = {
+            nationList: [], currencyList: [], stockGbList: [], jasanAttrList: [],
+            sigaAgentList: [], fen0118List: [], sjGbList: [], jasanList: [], upjGbList: [],
+            nationMap: {}, currencyMap: {}, stockGbMap: {}, jasanAttrMap: {},
+            sigaAgentMap: {}, fen0118Map: {}, sjGbMap: {}, jasanMap: {}, upjGbMap: {}
+        };
+
+        // 탭별 상태 관리
+        const tabState = {
+            '9': {
+                jasanGb: '9',
+                gridId: '#gridJa035T1',
+                panelEl: viewEl.querySelector('#ja035Tab9'),
+                desktopHost: viewEl.querySelector('#ja035T1DesktopHost'),
+                formWrap: viewEl.querySelector('#ja035T1FormWrap'),
+                formEl: viewEl.querySelector('#ja035T1Form'),
+                grid: null,
+                gridBuilt: false,
+                selectedRow: null,
+                deletedRows: [],
+                hasSearch: false,
+                syncing: false
+            },
+            'A': {
+                jasanGb: 'A',
+                gridId: '#gridJa035T2',
+                panelEl: viewEl.querySelector('#ja035TabA'),
+                desktopHost: viewEl.querySelector('#ja035T2DesktopHost'),
+                formWrap: viewEl.querySelector('#ja035T2FormWrap'),
+                formEl: viewEl.querySelector('#ja035T2Form'),
+                grid: null,
+                gridBuilt: false,
+                selectedRow: null,
+                deletedRows: [],
+                hasSearch: false,
+                syncing: false
+            }
+        };
+
+        function getCorpGr() {
+            return typeof resolveCorpGr === 'function' ? resolveCorpGr(pane) : '';
+        }
+
+        function isMobileView() {
+            return window.innerWidth <= 876;
+        }
+
+        function updateToolbarState() {
+            const st = tabState[activeTab];
+            if (window.ButtonRole && typeof window.ButtonRole.setSearchState === 'function') {
+                window.ButtonRole.setSearchState(pane, Boolean(st && st.hasSearch));
+            }
+        }
+
+        function formatNum(val, decimals) {
+            if (val === null || val === undefined || val === '') return '';
+            const num = Number(val);
+            if (!Number.isFinite(num)) return '';
+            if (typeof window.formatNumber === 'function') {
+                return window.formatNumber(num, decimals);
+            }
+            return num.toLocaleString('ko-KR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+        }
+
+        async function fetchDddwList(dddwId, seq, addWhere) {
+            try {
+                const corpGr = getCorpGr();
+                let list = [];
+                if (typeof window.f_dddwctl === 'function') {
+                    list = await window.f_dddwctl(dddwId, corpGr, '', seq, addWhere || '');
+                } else {
+                    const params = new URLSearchParams({ dddwId: dddwId, seq: String(seq) });
+                    if (corpGr) params.set('corpGr', corpGr);
+                    if (addWhere) params.set('addWhere', addWhere);
+                    const res = await fetch('/api/common/dddw?' + params.toString(), { credentials: 'same-origin' });
+                    if (!res.ok) return [];
+                    list = await res.json();
+                }
+                if (!Array.isArray(list)) return [];
+                return list.map(function (item) {
+                    const rawCode = item.code != null ? item.code : (item.cd != null ? item.cd : (item.SEBU_CD != null ? item.SEBU_CD : ''));
+                    const code = String(rawCode).trim();
+                    const rawName = item.name != null ? item.name : (item.dscr != null ? item.dscr : (item.SEBU_CD_NM != null ? item.SEBU_CD_NM : code));
+                    const name = String(rawName).trim() || code;
+                    return { code: code, name: name };
+                });
+            } catch (_e) {
+                return [];
+            }
+        }
+
+        function toOptionMap(list) {
+            const map = {};
+            list.forEach(function (item) {
+                if (item.code !== '') map[item.code] = item.name;
+            });
+            return map;
+        }
+
+        function syncDddwSelectDisplay(selectEl, value) {
+            if (!selectEl) return;
+            const strVal = value != null ? String(value).trim() : '';
+            selectEl.value = strVal;
+            const wrapper = selectEl.nextElementSibling;
+            if (!wrapper || !wrapper.classList.contains('dddw-select-custom')) return;
+
+            const labelEl = wrapper.querySelector('.dddw-select-label');
+            const items = wrapper.querySelectorAll('.tabulator-edit-list-item');
+            let matchedName = strVal;
+            items.forEach(function (it) {
+                const itVal = it.dataset.value != null ? String(it.dataset.value).trim() : '';
+                if (itVal === strVal) {
+                    it.classList.add('active');
+                    matchedName = it.dataset.name != null ? it.dataset.name : strVal;
+                } else {
+                    it.classList.remove('active');
+                }
+            });
+            if (labelEl) labelEl.textContent = matchedName;
+        }
+
+        function setFieldSelectValue(formEl, selector, value) {
+            const sel = formEl.querySelector(selector);
+            if (sel) syncDddwSelectDisplay(sel, value);
+        }
+
+        function populateDddwSelect(selectEl, list, includeEmpty) {
+            if (!selectEl) return;
+            const prev = selectEl.value != null ? String(selectEl.value).trim() : '';
+            const fullList = includeEmpty ? [{ code: '', name: '' }].concat(list || []) : (list || []).slice();
+
+            if (window.f_dddwctl && typeof window.f_dddwctl.get2ColItemFormatter === 'function') {
+                window.f_dddwctl.get2ColItemFormatter(selectEl, fullList, {
+                    defaultVal: prev,
+                    codeTitle: '코드',
+                    nameTitle: '명칭'
+                });
+                syncDddwSelectDisplay(selectEl, prev);
+                return;
+            }
+            selectEl.innerHTML = '';
+            fullList.forEach(function (item) {
+                const opt = document.createElement('option');
+                opt.value = item.code;
+                opt.textContent = item.name;
+                selectEl.appendChild(opt);
+            });
+            selectEl.value = prev;
+        }
+
+        async function loadAllDddws() {
+            const res = await Promise.all([
+                fetchDddwList('nation_cd', 1, ''),
+                fetchDddwList('currency', 1, ''),
+                fetchDddwList('stock_gb', 2, ''),
+                fetchDddwList('jasan_attr', 1, ''),
+                fetchDddwList('siga_agent', 1, ''),
+                fetchDddwList('fen0118', 1, ''),
+                fetchDddwList('sj_gb', 1, ''),
+                fetchDddwList('jasan', 1, 'sebu_num=2'),
+                fetchDddwList('upj_gb', 2, '')
+            ]);
+
+            dddw.nationList = res[0];
+            dddw.currencyList = res[1];
+            dddw.stockGbList = res[2];
+            dddw.jasanAttrList = res[3];
+            dddw.sigaAgentList = res[4];
+            dddw.fen0118List = res[5];
+            dddw.sjGbList = res[6];
+            dddw.jasanList = res[7];
+            dddw.upjGbList = res[8];
+
+            dddw.nationMap = toOptionMap(dddw.nationList);
+            dddw.currencyMap = toOptionMap(dddw.currencyList);
+            dddw.stockGbMap = toOptionMap(dddw.stockGbList);
+            dddw.jasanAttrMap = toOptionMap(dddw.jasanAttrList);
+            dddw.sigaAgentMap = toOptionMap(dddw.sigaAgentList);
+            dddw.fen0118Map = toOptionMap(dddw.fen0118List);
+            dddw.sjGbMap = toOptionMap(dddw.sjGbList);
+            dddw.jasanMap = toOptionMap(dddw.jasanList);
+            dddw.upjGbMap = toOptionMap(dddw.upjGbList);
+
+            // Tab 1 & Tab 2 폼 DDDW 바인딩
+            ['9', 'A'].forEach(function (tabKey) {
+                const f = tabState[tabKey].formEl;
+                populateDddwSelect(f.querySelector('[data-field="balhNation"]'), dddw.nationList, true);
+                populateDddwSelect(f.querySelector('[data-field="currency"]'), dddw.currencyList, true);
+                populateDddwSelect(f.querySelector('[data-field="stockGb"]'), dddw.stockGbList, true);
+                populateDddwSelect(f.querySelector('[data-field="jasanAttr"]'), dddw.jasanAttrList, true);
+                populateDddwSelect(f.querySelector('[data-field="sigaAgent"]'), dddw.sigaAgentList, true);
+                populateDddwSelect(f.querySelector('[data-field="fen0118"]'), dddw.fen0118List, true);
+                populateDddwSelect(f.querySelector('[data-field="sjGb"]'), dddw.sjGbList, true);
+                populateDddwSelect(f.querySelector('[data-field="jasan"]'), dddw.jasanList, true);
+                if (tabKey === '9') {
+                    populateDddwSelect(f.querySelector('[data-field="changeCurrency"]'), dddw.currencyList, true);
+                } else {
+                    populateDddwSelect(f.querySelector('[data-field="upjGb"]'), dddw.upjGbList, true);
+                }
+            });
+
+            dddwLoaded = true;
+        }
+
+        function mapFormatter(getMapFn) {
+            return function (cell) {
+                const v = cell.getValue();
+                if (v === null || v === undefined || v === '') return '';
+                const key = String(v).trim();
+                const m = getMapFn();
+                return (m && m[key]) || key;
+            };
+        }
+
+        function applyFormProtect(tabKey, rowData) {
+            const st = tabState[tabKey];
+            const isNew = Boolean(rowData && rowData.isNew);
+            const hasRow = Boolean(rowData);
+            const protectedFields = ['balhNation', 'jmCd', 'jmNm', 'currency'];
+
+            st.formEl.querySelectorAll('input, select').forEach(function (el) {
+                const field = el.dataset.field;
+                if (!hasRow) {
+                    el.disabled = true;
+                } else if (field === 'xxChangeJmCd') {
+                    el.disabled = false;
+                } else if (protectedFields.indexOf(field) >= 0) {
+                    el.disabled = !isNew;
+                } else {
+                    el.disabled = false;
+                }
+                if (el.tagName === 'SELECT') {
+                    const wrapper = el.nextElementSibling;
+                    if (wrapper && wrapper.classList.contains('dddw-select-custom')) {
+                        wrapper.classList.toggle('disabled', el.disabled);
+                        const btn = wrapper.querySelector('.dddw-select-btn');
+                        if (btn) btn.disabled = el.disabled;
+                    }
+                }
+            });
+
+            st.formEl.querySelectorAll('.btn-grid-addon').forEach(function (btn) {
+                btn.disabled = !hasRow;
+            });
+        }
+
+        function bindFormFromRow(tabKey, row) {
+            const st = tabState[tabKey];
+            st.syncing = true;
+            try {
+                st.selectedRow = row || null;
+                const data = row ? row.getData() : null;
+                if (!data) {
+                    st.formEl.reset();
+                    st.formEl.querySelectorAll('select').forEach(function (sel) {
+                        syncDddwSelectDisplay(sel, '');
+                    });
+                    applyFormProtect(tabKey, null);
+                    return;
+                }
+                st.formEl.querySelectorAll('[data-field]').forEach(function (el) {
+                    const field = el.dataset.field;
+                    if (el.tagName === 'SELECT') {
+                        syncDddwSelectDisplay(el, data[field] != null ? String(data[field]) : '');
+                    } else {
+                        el.value = data[field] != null ? String(data[field]) : '';
+                    }
+                });
+                applyFormProtect(tabKey, data);
+            } finally {
+                st.syncing = false;
+            }
+        }
+
+        function pushFieldToRow(tabKey, field, value) {
+            const st = tabState[tabKey];
+            if (!st.selectedRow) return;
+            const data = st.selectedRow.getData();
+            const patch = {};
+            patch[field] = value;
+            if (!data.isNew) {
+                patch.isUpdated = true;
+                patch.rowStatus = 'U';
+            }
+            st.selectedRow.update(patch);
+        }
+
+        function validateLsyYmd(tabKey, dateStr) {
+            const st = tabState[tabKey];
+            if (!dateStr || !st.selectedRow) return true;
+            const digits = String(dateStr).replace(/[^0-9]/g, '');
+            if (digits.length < 8) return true;
+
+            const workDigits = String(workDate || '').replace(/[^0-9]/g, '');
+            if (workDigits.length >= 8 && digits.substring(0, 8) < workDigits.substring(0, 8)) {
+                if (typeof showToast === 'function') showToast('작업일전의 최종결제일은 입력할 수 없습니다.', 'warning');
+                return false;
+            }
+
+            const data = st.selectedRow.getData();
+            const mm = digits.substring(4, 6);
+            const jasanVal = String(data.jasan || '').trim();
+            if (String(data.sjGb || '') === '1' && jasanVal !== '75' && jasanVal !== '76') {
+                if (['03', '06', '09', '12'].indexOf(mm) < 0) {
+                    if (typeof showToast === 'function') showToast('선물 최종결제월은 3,6,9,12월만 가능합니다.', 'warning');
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        async function handleFieldChange(tabKey, field, value) {
+            const st = tabState[tabKey];
+            if (!st.selectedRow || st.syncing) return;
+            const data = st.selectedRow.getData();
+
+            if (field === 'jmCd') {
+                const trimmed = String(value || '').trim();
+                pushFieldToRow(tabKey, 'jmCd', trimmed);
+                const colonIdx = trimmed.indexOf(':');
+                if (colonIdx > 0) {
+                    const prefix = trimmed.substring(0, colonIdx).trim();
+                    const suffix = trimmed.substring(colonIdx + 1).trim();
+                    pushFieldToRow(tabKey, 'stockGb', prefix);
+                    setFieldSelectValue(st.formEl, '[data-field="stockGb"]', prefix);
+                    try {
+                        const res = await fetch(api + '/exchange-info?stockGb=' + encodeURIComponent(prefix), { credentials: 'same-origin' });
+                        if (res.ok) {
+                            const info = await res.json();
+                            if (info.balhNation) {
+                                pushFieldToRow(tabKey, 'balhNation', info.balhNation);
+                                setFieldSelectValue(st.formEl, '[data-field="balhNation"]', info.balhNation);
+                            }
+                            if (info.currency) {
+                                pushFieldToRow(tabKey, 'currency', info.currency);
+                                setFieldSelectValue(st.formEl, '[data-field="currency"]', info.currency);
+                            }
+                        }
+                    } catch (_e) { /* ignore */ }
+                    const cur = st.selectedRow.getData();
+                    if (!cur.sedol) {
+                        pushFieldToRow(tabKey, 'sedol', suffix);
+                        st.formEl.querySelector('[data-field="sedol"]').value = suffix;
+                    }
+                    if (!cur.blbgTckr) {
+                        pushFieldToRow(tabKey, 'blbgTckr', suffix);
+                        st.formEl.querySelector('[data-field="blbgTckr"]').value = suffix;
+                    }
+                }
+                return;
+            }
+
+            if (field === 'balhNation') {
+                pushFieldToRow(tabKey, 'balhNation', value);
+                if (!data.currency && value) {
+                    try {
+                        const res = await fetch(api + '/nation-currency?nationCd=' + encodeURIComponent(value), { credentials: 'same-origin' });
+                        if (res.ok) {
+                            const info = await res.json();
+                            if (info.currency) {
+                                pushFieldToRow(tabKey, 'currency', info.currency);
+                                setFieldSelectValue(st.formEl, '[data-field="currency"]', info.currency);
+                            }
+                        }
+                    } catch (_e) { /* ignore */ }
+                }
+                return;
+            }
+
+            if (field === 'currency') {
+                pushFieldToRow(tabKey, 'currency', value);
+                if (!data.balhNation && value) {
+                    try {
+                        const res = await fetch(api + '/currency-nation?currency=' + encodeURIComponent(value), { credentials: 'same-origin' });
+                        if (res.ok) {
+                            const info = await res.json();
+                            if (info.nationCd) {
+                                pushFieldToRow(tabKey, 'balhNation', info.nationCd);
+                                setFieldSelectValue(st.formEl, '[data-field="balhNation"]', info.nationCd);
+                            }
+                        }
+                    } catch (_e) { /* ignore */ }
+                }
+                return;
+            }
+
+            if (field === 'sjGb') {
+                pushFieldToRow(tabKey, 'sjGb', value);
+                if (value === '0') {
+                    pushFieldToRow(tabKey, 'hangsaGa', null);
+                    pushFieldToRow(tabKey, 'unitAek', null);
+                    pushFieldToRow(tabKey, 'lsyYmd', '');
+                    st.formEl.querySelector('[data-field="hangsaGa"]').value = '';
+                    st.formEl.querySelector('[data-field="unitAek"]').value = '';
+                    st.formEl.querySelector('[data-field="lsyYmd"]').value = '';
+                } else if (value === '1') {
+                    pushFieldToRow(tabKey, 'hangsaGa', null);
+                    pushFieldToRow(tabKey, 'unitAek', 100);
+                    st.formEl.querySelector('[data-field="hangsaGa"]').value = '';
+                    st.formEl.querySelector('[data-field="unitAek"]').value = '100';
+                } else if (value === '2' || value === '3') {
+                    pushFieldToRow(tabKey, 'unitAek', 100);
+                    st.formEl.querySelector('[data-field="unitAek"]').value = '100';
+                }
+                return;
+            }
+
+            if (field === 'lsyYmd') {
+                validateLsyYmd(tabKey, value);
+                pushFieldToRow(tabKey, 'lsyYmd', value);
+                return;
+            }
+
+            pushFieldToRow(tabKey, field, value);
+        }
+
+        function bindFormEvents(tabKey) {
+            const st = tabState[tabKey];
+            st.formEl.querySelectorAll('[data-field]').forEach(function (el) {
+                const field = el.dataset.field;
+                el.addEventListener('change', function () {
+                    handleFieldChange(tabKey, field, el.value);
+                });
+                if (el.tagName === 'INPUT' && !el.readOnly) {
+                    el.addEventListener('input', function () {
+                        if (!st.selectedRow || st.syncing) return;
+                        pushFieldToRow(tabKey, field, el.value);
+                    });
+                }
+            });
+
+            st.formEl.querySelectorAll('[data-cal-for]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    if (!st.selectedRow) return;
+                    const field = btn.dataset.calFor;
+                    const inputEl = st.formEl.querySelector('[data-field="' + field + '"]');
+                    if (inputEl && window.AamsCalendar && typeof window.AamsCalendar.open === 'function') {
+                        window.AamsCalendar.open(inputEl, {
+                            nationCd: 'US',
+                            initialDate: inputEl.value || '',
+                            onSelect: function (formatted) {
+                                inputEl.value = formatted;
+                                handleFieldChange(tabKey, field, formatted);
+                            }
+                        });
+                    }
+                });
+            });
+
+            if (tabKey === '9') {
+                const searchBtn = st.formEl.querySelector('#t1_searchChangeJmBtn');
+                if (searchBtn) {
+                    searchBtn.addEventListener('click', function () {
+                        if (!st.selectedRow) return;
+                        if (typeof window.openDynamicCodeSearch === 'function') {
+                            window.openDynamicCodeSearch({
+                                dddwId: 'jm_cd',
+                                corpGr: getCorpGr(),
+                                onSelect: function (selected) {
+                                    if (!selected) return;
+                                    const cd = selected.code || selected.cd || '';
+                                    const nm = selected.name || selected.dscr || '';
+                                    pushFieldToRow('9', 'changeJmCd', cd);
+                                    pushFieldToRow('9', 'xxChangeJmCd', nm);
+                                    st.formEl.querySelector('[data-field="changeJmCd"]').value = cd;
+                                    st.formEl.querySelector('[data-field="xxChangeJmCd"]').value = nm;
+                                }
+                            });
+                        } else if (typeof showToast === 'function') {
+                            showToast('종목 검색 팝업을 사용할 수 없습니다.', 'info');
+                        }
+                    });
+                }
+            }
+        }
+
+        function openMobileModal(tabKey, row) {
+            const st = tabState[tabKey];
+            if (!mobileModal || !mobileModalBody || !st.formWrap) return;
+            bindFormFromRow(tabKey, row);
+            mobileModalBody.innerHTML = '';
+            mobileModalBody.appendChild(st.formWrap);
+            if (mobileModalTitle) {
+                mobileModalTitle.textContent = (tabKey === '9' ? '외화파생(9)' : '해외선물/옵션(A)') + ' 상세';
+            }
+            mobileModal.classList.add('open');
+        }
+
+        function closeMobileModal() {
+            if (!mobileModal) return;
+            mobileModal.classList.remove('open');
+            ['9', 'A'].forEach(function (k) {
+                const st = tabState[k];
+                if (st.formWrap && st.desktopHost && st.formWrap.parentNode !== st.desktopHost) {
+                    st.desktopHost.appendChild(st.formWrap);
+                }
+            });
+        }
+
+        function buildColumns(tabKey) {
+            const commonCols = [
+                { title: 'No.', formatter: 'rownum', width: 55, hozAlign: 'center', headerSort: false, frozen: true },
+                { title: '발행국가', field: 'balhNation', width: 90, hozAlign: 'center', formatter: mapFormatter(function () { return dddw.nationMap; }) },
+                { title: '종목코드', field: 'jmCd', width: 130, hozAlign: 'left', frozen: true },
+                { title: '종목명', field: 'jmNm', width: 200, hozAlign: 'left' },
+                { title: '통화', field: 'currency', width: 70, hozAlign: 'center' },
+                { title: '거래소', field: 'stockGb', minWidth: 160, hozAlign: 'left', formatter: mapFormatter(function () { return dddw.stockGbMap; }) },
+                { title: 'ISIN 코드', field: 'isinCd', width: 120, hozAlign: 'left' },
+                { title: 'Sedol', field: 'sedol', width: 100, hozAlign: 'left' },
+                { title: '블룸버그코드', field: 'blbgTckr', width: 115, hozAlign: 'left' },
+                { title: '발행일자', field: 'balhYmd', width: 98, hozAlign: 'center' },
+                { title: '상환일자', field: 'sanghwYmd', width: 98, hozAlign: 'center' },
+                { title: '상장일자', field: 'sangjYmd', width: 98, hozAlign: 'center' },
+                { title: '종목구분', field: 'sjGb', width: 95, hozAlign: 'center', formatter: mapFormatter(function () { return dddw.sjGbMap; }) },
+                { title: '최종결제일', field: 'lsyYmd', width: 98, hozAlign: 'center' },
+                { title: '단위승수', field: 'unitAek', width: 85, hozAlign: 'right', formatter: function (c) { return formatNum(c.getValue(), 0); } },
+                { title: '행사가격', field: 'hangsaGa', width: 95, hozAlign: 'right', formatter: function (c) { return formatNum(c.getValue(), 2); } },
+                { title: '자산종류', field: 'jasan', width: 115, hozAlign: 'left', formatter: mapFormatter(function () { return dddw.jasanMap; }) },
+                { title: '시가평가주체', field: 'sigaAgent', width: 105, hozAlign: 'center', formatter: mapFormatter(function () { return dddw.sigaAgentMap; }) },
+                { title: '자산분류', field: 'jasanAttr', width: 125, hozAlign: 'left', formatter: mapFormatter(function () { return dddw.jasanAttrMap; }) },
+                { title: 'FX보고코드', field: 'fen0118', width: 120, hozAlign: 'left', formatter: mapFormatter(function () { return dddw.fen0118Map; }) }
+            ];
+
+            if (tabKey === '9') {
+                return commonCols.concat([
+                    { title: '매도통화', field: 'changeCurrency', width: 85, hozAlign: 'center' },
+                    { title: '매도약정환율', field: 'changeExRt', width: 105, hozAlign: 'right', formatter: function (c) { return formatNum(c.getValue(), 2); } },
+                    { title: '매도결제종목', field: 'changeJmCd', width: 110, hozAlign: 'center' },
+                    { title: '매도결제종목명', field: 'xxChangeJmCd', width: 180, hozAlign: 'left' }
+                ]);
+            }
+            return commonCols.concat([
+                { title: '헷지업종분류', field: 'upjGb', width: 125, hozAlign: 'center', formatter: mapFormatter(function () { return dddw.upjGbMap; }) }
+            ]);
+        }
+
+        function ensureTabGrid(tabKey) {
+            const st = tabState[tabKey];
+            if (st.gridBuilt) return;
+            const el = viewEl.querySelector(st.gridId);
+            if (!el || typeof Tabulator === 'undefined') return;
+
+            st.grid = new Tabulator(el, {
+                layout: 'fitDataFill',
+                height: '100%',
+                selectableRows: 1,
+                dataLoader: false,
+                placeholder: '조회된 종목이 없습니다.',
+                progressiveLoad: 'scroll',
+                progressiveLoadScrollMargin: 300,
+                paginationSize: 200,
+                ajaxURL: api + '/page',
+                ajaxRequestFunc: async function (url, config, params) {
+                    const corpGr = getCorpGr();
+                    if (!corpGr) {
+                        if (typeof showToast === 'function') showToast('회사그룹을 확인할 수 없습니다.', 'warning');
+                        return { last_page: 1, last_row: 0, data: [] };
+                    }
+                    const page = (params && params.page) ? Number(params.page) : 1;
+                    const size = (params && params.size) ? Number(params.size) : 200;
+                    const kw = keywordInput ? keywordInput.value.trim() : '';
+                    const tabLabel = tabKey === '9' ? '외화파생(9)' : '해외선물/옵션(A)';
+
+                    if (page === 1) {
+                        setLoading(true, tabLabel + ' 데이터를 조회 중입니다...');
+                        await new Promise(function (resolve) { requestAnimationFrame(resolve); });
+                    }
+                    try {
+                        const qs = new URLSearchParams({
+                            corpGr: corpGr,
+                            jasanGb: st.jasanGb,
+                            page: String(page),
+                            size: String(size)
+                        });
+                        if (kw) qs.set('keyword', kw);
+                        const res = await fetch(url + '?' + qs.toString(), { credentials: 'same-origin' });
+                        if (!res.ok) throw new Error('HTTP ' + res.status);
+                        const json = await res.json();
+                        st.totalCount = json.totalCount || 0;
+                        if (tabKey === activeTab) updateCountBadge();
+                        st.hasSearch = true;
+                        if (tabKey === activeTab) updateToolbarState();
+                        return json;
+                    } catch (err) {
+                        console.error('[W_JA035] loadTabData error (' + tabKey + '):', err);
+                        if (page === 1) {
+                            st.hasSearch = false;
+                            if (tabKey === activeTab) updateToolbarState();
+                            if (typeof showToast === 'function') showToast('조회 중 오류가 발생했습니다.', 'error');
+                        }
+                        return { last_page: 1, last_row: 0, data: [] };
+                    } finally {
+                        if (page === 1) setLoading(false);
+                    }
+                },
+                columns: buildColumns(tabKey)
+            });
+
+            st.grid.on('dataProcessed', function () {
+                if (st.firstRowSelectedForCurrentLoad) return;
+                st.firstRowSelectedForCurrentLoad = true;
+                const rows = st.grid.getRows();
+                if (rows.length > 0 && !isMobileView()) {
+                    rows[0].select();
+                    bindFormFromRow(tabKey, rows[0]);
+                } else if (rows.length === 0) {
+                    bindFormFromRow(tabKey, null);
+                }
+                requestAnimationFrame(function () {
+                    st.grid.redraw(true);
+                });
+            });
+
+            st.grid.on('rowClick', function (e, row) {
+                row.select();
+                bindFormFromRow(tabKey, row);
+            });
+            st.grid.on('rowDblClick', function (e, row) {
+                row.select();
+                if (isMobileView()) {
+                    openMobileModal(tabKey, row);
+                } else {
+                    bindFormFromRow(tabKey, row);
+                }
+            });
+            st.grid.on('rowSelected', function (row) {
+                bindFormFromRow(tabKey, row);
+            });
+
+            st.gridBuiltPromise = new Promise(function (resolve) {
+                st.grid.on('tableBuilt', function () {
+                    resolve();
+                });
+            });
+
+            st.gridBuilt = true;
+        }
+
+        async function loadTabData(tabKey) {
+            const st = tabState[tabKey];
+            ensureTabGrid(tabKey);
+            if (st.gridBuiltPromise) {
+                await st.gridBuiltPromise;
+            }
+            st.deletedRows = [];
+            st.firstRowSelectedForCurrentLoad = false;
+            if (st.grid) {
+                await st.grid.setData(api + '/page');
+            }
+        }
+
+        async function activateTab(tabKey) {
+            activeTab = tabKey;
+            viewEl.querySelectorAll('.ja035-tab-btn').forEach(function (btn) {
+                const isAct = btn.dataset.tab === tabKey;
+                btn.classList.toggle('active', isAct);
+                btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+            });
+            viewEl.querySelectorAll('.ja035-tab-panel').forEach(function (p) {
+                p.classList.toggle('active', p.dataset.tabPanel === tabKey);
+            });
+
+            await new Promise(function (resolve) {
+                requestAnimationFrame(resolve);
+            });
+
+            if (window.AamsSplitter && typeof window.AamsSplitter.init === 'function') {
+                window.AamsSplitter.init(tabState[tabKey].panelEl);
+            }
+            ensureTabGrid(tabKey);
+            updateToolbarState();
+            await loadTabData(tabKey);
+            const st = tabState[tabKey];
+            if (st && st.grid) {
+                requestAnimationFrame(function () {
+                    st.grid.redraw(true);
+                });
+            }
+        }
+
+        async function addNewRow() {
+            const st = tabState[activeTab];
+            ensureTabGrid(activeTab);
+            if (!st.grid) return;
+
+            const baseItem = {
+                corpGr: getCorpGr(),
+                jmCd: '',
+                jmNm: '',
+                stockGb: '',
+                jasanGb: st.jasanGb,
+                sjGubun: '1',
+                jsJongryu: '1',
+                seqNo: 1,
+                balhNation: '',
+                currency: '',
+                balhYmd: '',
+                sanghwYmd: '',
+                sangjYmd: '',
+                blbgTckr: '',
+                isinCd: '',
+                jasanAttr: '',
+                sjGb: '1',
+                lsyYmd: '',
+                unitAek: 100,
+                hangsaGa: null,
+                jasan: '',
+                sedol: '',
+                sigaAgent: 'B',
+                fen0118: '',
+                isNew: true,
+                rowStatus: 'C'
+            };
+            if (activeTab === '9') {
+                baseItem.changeCurrency = '';
+                baseItem.changeExRt = null;
+                baseItem.changeJmCd = '';
+                baseItem.xxChangeJmCd = '';
+            } else {
+                baseItem.upjGb = '99';
+            }
+
+            const row = await st.grid.addRow(baseItem, true);
+            st.grid.deselectRow();
+            row.select();
+            if (isMobileView()) {
+                openMobileModal(activeTab, row);
+            } else {
+                bindFormFromRow(activeTab, row);
+                const jmInput = st.formEl.querySelector('[data-field="jmCd"]');
+                if (jmInput) jmInput.focus();
+            }
+        }
+
+        async function copySelectedRow() {
+            const st = tabState[activeTab];
+            if (!st.grid || !st.selectedRow) {
+                if (typeof showToast === 'function') showToast('복사할 행을 선택해 주세요.', 'warning');
+                return;
+            }
+            const src = Object.assign({}, st.selectedRow.getData());
+            src.jmCd = '';
+            src.jmNm = '';
+            src.sedol = '';
+            src.blbgTckr = '';
+            src.isNew = true;
+            src.isUpdated = false;
+            src.isDeleted = false;
+            src.rowStatus = 'C';
+
+            const row = await st.grid.addRow(src, true);
+            st.grid.deselectRow();
+            row.select();
+            if (isMobileView()) {
+                openMobileModal(activeTab, row);
+            } else {
+                bindFormFromRow(activeTab, row);
+                const jmInput = st.formEl.querySelector('[data-field="jmCd"]');
+                if (jmInput) jmInput.focus();
+            }
+        }
+
+        function deleteSelectedRow() {
+            const st = tabState[activeTab];
+            if (!st.grid || !st.selectedRow) {
+                if (typeof showToast === 'function') showToast('삭제할 행을 선택해 주세요.', 'warning');
+                return;
+            }
+            const data = st.selectedRow.getData();
+            if (!data.isNew && data.jmCd) {
+                st.deletedRows.push(Object.assign({}, data, { isDeleted: true, rowStatus: 'D' }));
+            }
+            st.selectedRow.delete();
+            st.selectedRow = null;
+            const rows = st.grid.getRows();
+            if (rows.length > 0 && !isMobileView()) {
+                rows[0].select();
+                bindFormFromRow(activeTab, rows[0]);
+            } else {
+                bindFormFromRow(activeTab, null);
+                if (isMobileView()) closeMobileModal();
+            }
+        }
+
+        async function saveActiveTab() {
+            const st = tabState[activeTab];
+            if (!st.grid) return;
+
+            const payload = [];
+            const allData = st.grid.getData();
+            for (let i = 0; i < allData.length; i++) {
+                const d = allData[i];
+                if (d.isNew || d.isUpdated) {
+                    if (!d.jmCd || !String(d.jmCd).trim()) {
+                        if (typeof showToast === 'function') showToast('종목코드를 입력해 주세요.', 'warning');
+                        return;
+                    }
+                    payload.push(Object.assign({}, d, {
+                        jasanGb: d.jasanGb || st.jasanGb,
+                        jsJongryu: d.jsJongryu || '1',
+                        rowStatus: d.isNew ? 'C' : 'U'
+                    }));
+                }
+            }
+            st.deletedRows.forEach(function (d) { payload.push(d); });
+
+            if (payload.length === 0) {
+                if (typeof showToast === 'function') showToast('변경된 데이터가 없습니다.', 'info');
+                return;
+            }
+
+            try {
+                const headers = { 'Content-Type': 'application/json' };
+                const csrfToken = document.querySelector('meta[name="_csrf"]')?.getAttribute('content');
+                const csrfHeader = document.querySelector('meta[name="_csrf_header"]')?.getAttribute('content');
+                if (csrfToken && csrfHeader) headers[csrfHeader] = csrfToken;
+
+                const res = await fetch(api + '/save?corpGr=' + encodeURIComponent(getCorpGr()) + '&jasanGb=' + encodeURIComponent(st.jasanGb), {
+                    method: 'POST',
+                    headers: headers,
+                    credentials: 'same-origin',
+                    body: JSON.stringify(payload)
+                });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const result = await res.json();
+                if (typeof showToast === 'function') {
+                    showToast((result.savedCount || 0) + '건이 저장되었습니다.', 'success');
+                }
+                closeMobileModal();
+                await loadTabData(activeTab);
+            } catch (_err) {
+                if (typeof showToast === 'function') showToast('저장 중 오류가 발생했습니다.', 'error');
+            }
+        }
+
+        // 검색어 Enter 입력 시 활성 탭 재조회
+        if (keywordInput) {
+            keywordInput.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    loadTabData(activeTab);
+                }
+            });
+        }
+
+        // 탭 버튼 클릭
+        viewEl.querySelectorAll('.ja035-tab-btn').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const target = btn.dataset.tab;
+                if (target && target !== activeTab) {
+                    activateTab(target);
+                }
+            });
+        });
+
+        // 모바일 모달 버튼
+        const mClose = viewEl.querySelector('#ja035MobileCloseBtn');
+        const mOk = viewEl.querySelector('#ja035MobileOkBtn');
+        const mSave = viewEl.querySelector('#ja035MobileSaveBtn');
+        const mRefresh = viewEl.querySelector('#ja035MobileRefreshBtn');
+        if (mClose) mClose.addEventListener('click', closeMobileModal);
+        if (mOk) mOk.addEventListener('click', closeMobileModal);
+        if (mSave) mSave.addEventListener('click', saveActiveTab);
+        if (mRefresh) mRefresh.addEventListener('click', function () {
+            const st = tabState[activeTab];
+            if (st && st.selectedRow) bindFormFromRow(activeTab, st.selectedRow);
+        });
+
+        // 상단 공통 툴바 계약 바인딩
+        pane.onSearch = function () { loadTabData(activeTab); };
+        pane.onInput = function () { addNewRow(); };
+        pane.onCopy = function () { copySelectedRow(); };
+        pane.onDelete = function () { deleteSelectedRow(); };
+        pane.onSave = function () { saveActiveTab(); };
+        pane.onExcel = function () {
+            const st = tabState[activeTab];
+            if (st && st.grid) {
+                const label = activeTab === '9' ? '외화파생_9' : '해외선물옵션_A';
+                st.grid.download('xlsx', label + '.xlsx', { sheetName: label });
+            }
+        };
+        pane.onRefresh = pane.onClear = function () {
+            if (keywordInput) keywordInput.value = '';
+            ['9', 'A'].forEach(function (k) {
+                const tabSt = tabState[k];
+                tabSt.deletedRows = [];
+                tabSt.selectedRow = null;
+                tabSt.totalCount = 0;
+                if (tabSt.grid) tabSt.grid.clearData();
+                bindFormFromRow(k, null);
+                tabSt.hasSearch = false;
+            });
+            updateCountBadge();
+            updateToolbarState();
+            loadTabData(activeTab);
+        };
+        pane.onCorpGrChange = function () {
+            loadAllDddws().then(function () {
+                if (tabState[activeTab].grid) tabState[activeTab].grid.redraw(true);
+                loadTabData(activeTab);
+            });
+        };
+
+        async function init() {
+            if (initialized) return;
+            initialized = true;
+            bindFormEvents('9');
+            bindFormEvents('A');
+            await loadAllDddws();
+            await activateTab('9');
+        }
+
+        init();
+    })();
+    </script>
+</div>
+</html>

@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<div class="view-container layout-split srs-cd-container layout-mobile-stack-container" th:fragment="mainView">
+
+    <!-- 1. 상단 공통 툴바 (Row 1) -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- 2. 상단 필터바 (Row 2: dc_xx_ymd 연동) -->
+    <div class="filter-bar">
+        <div class="filter-left">
+            <div th:replace="~{fragments/filter/dc_xx_ymd :: filter(labelYmd='종가기준일', labelXx='해외주식종목', columnNm='rcd', seq=51)}"></div>
+        </div>
+    </div>
+
+    <!-- 3. 메인 분할 콘텐츠 섹션 (W_SRS_CD_H: 좌측 마스터 50% + 우측 디테일 50%) -->
+    <div class="layout-split-h split-body layout-mobile-stack" data-split-key="W_SRS_CD_H" data-default-ratio="50:50">
+        <!-- 좌측: 마스터 그리드 (SRS_CD) -->
+        <div class="pane-left master-section">
+            <div class="pane-header">
+                <div style="display: inline-flex; align-items: center; gap: 8px;">
+                    <span class="panel-title"><i class="fa-solid fa-list-check" style="margin-right: 6px;"></i> 해외파생 생성종목 목록 (SRS_CD)</span>
+                    <div style="position: relative; display: inline-flex; align-items: center;">
+                        <input type="text" class="t-input grid-search-input" placeholder="종목코드/단축코드/종목명" style="width: 175px; height: 24px; padding: 2px 24px 2px 8px; font-size: 11.5px; border: 1px solid #cbd5e1; border-radius: 3px; background: #ffffff;" autocomplete="off" />
+                        <i class="fa-solid fa-magnifying-glass" style="position: absolute; right: 7px; font-size: 11px; color: #94a3b8; pointer-events: none;"></i>
+                    </div>
+                </div>
+            </div>
+            <div class="pane-body">
+                <div id="gridMaster" class="tabulator-aams-grid" style="height: 100%;"></div>
+            </div>
+        </div>
+
+        <!-- 중앙 스플리터 드래그 바 -->
+        <div class="split-gutter-h" title="드래그하여 좌우 비율 조절 (더블클릭 시 기본 비율로 복원)"></div>
+
+        <!-- 우측: 디테일 그리드 (SYT0LP) -->
+        <div class="pane-right detail-section">
+            <div class="pane-header">
+                <span class="panel-title"><i class="fa-solid fa-chart-line" style="margin-right: 6px;"></i> 해외옵션 일별 시세 내역 (SYT0LP)</span>
+            </div>
+            <div class="pane-body">
+                <div id="gridDetail" class="tabulator-aams-grid" style="height: 100%;"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 4. 화면 전용 격리 스크립트 블록 -->
+    <script th:inline="javascript">
+        (function () {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+            if (!pane) return;
+
+            let gridMaster = null;
+            let gridDetail = null;
+            let isInitialized = false;
+            let lastLoadedMasterKey = null;
+            let codeSearchInstance = null;
+            let currentSelectedMasterRow = null;
+            let searchTimer = null;
+
+            // [검색 및 필터] 파생종목코드, 주식종목, ISIN코드 실시간 필터
+            function applyGridFilter() {
+                if (!gridMaster) return;
+                const input = pane.querySelector('.grid-search-input');
+                const keyword = (input ? input.value : '').trim().toLowerCase();
+                if (!keyword) {
+                    gridMaster.clearFilter();
+                    return;
+                }
+                gridMaster.setFilter(function (data) {
+                    if (!data || data.isSummaryRow) return true;
+                    const srsCd = (data.srsCd || '').toString().toLowerCase();
+                    const blbgTckr = (data.blbgTckr || '').toString().toLowerCase();
+                    const isinCd = (data.isinCd || '').toString().toLowerCase();
+                    return srsCd.includes(keyword) || blbgTckr.includes(keyword) || isinCd.includes(keyword);
+                });
+            }
+
+            function initGridSearch() {
+                const input = pane.querySelector('.grid-search-input');
+                if (!input) return;
+                input.addEventListener('input', function () {
+                    clearTimeout(searchTimer);
+                    searchTimer = setTimeout(function () {
+                        applyGridFilter();
+                    }, 1000);
+                });
+                input.addEventListener('keydown', function (e) {
+                    if (e.key === 'Enter') {
+                        clearTimeout(searchTimer);
+                        applyGridFilter();
+                    }
+                });
+            }
+
+            // formatDateVal은 common.js 전역 함수 사용
+
+            // [초기화 1] 달력 컴포넌트
+            function initCalendar() {
+                if (typeof window.initFilterCalendar === 'function') {
+                    window.initFilterCalendar(pane, {
+                        onSelect: function (selectedDate) {
+                            // 규칙 08 준수: 필터 변경 시 자동 조회 금지
+                        }
+                    });
+                }
+            }
+
+            // [기본값 설정] 해외주식종목 필터 기본값 '%' (전체)
+            function setDefaultStockFilter() {
+                var input = pane.querySelector('#filterXx');
+                var text = pane.querySelector('#textXxName');
+                if (input) input.value = '%';
+                if (text) text.textContent = '(%) 전체';
+            }
+
+            // [초기화 2] 다이나믹 코드검색 컴포넌트 (해외주식종목: seq 51)
+            function initCodeSearch() {
+                // 기본값 '%' 전체 세팅
+                setDefaultStockFilter();
+
+                if (window.DynamicCodeSearch && typeof window.DynamicCodeSearch.bind === 'function') {
+                    codeSearchInstance = window.DynamicCodeSearch.bind({
+                        inputEl: "#filterXx",
+                        btnEl: "#btnCodeSearchXx",
+                        textEl: "#textXxName",
+                        columnNm: "rcd",
+                        seq: 51,
+                        pane: pane,
+                        getCorpGr: function () {
+                            return (typeof resolveCorpGr === 'function') ? resolveCorpGr(pane) : '';
+                        },
+                        onSelect: function (code, name, rowData) {
+                            // 규칙 08 준수: 필터 조건 변경 시 자동 조회 절대 금지
+                            if (!code || code === '%') {
+                                setDefaultStockFilter();
+                            }
+                        }
+                    });
+                }
+            }
+
+            // [초기화 3] 그리드 구성
+            function initGrids() {
+                const elMaster = pane.querySelector('#gridMaster');
+                if (elMaster) {
+                    gridMaster = new Tabulator(elMaster, {
+                        height: "100%",
+                        layout: "fitDataFill",
+                        selectableRows: 1,
+                        suppressRepeating: false,
+                        placeholder: "조회된 데이터가 없습니다.",
+                        rowFormatter: function (row) {
+                            const data = row.getData();
+                            if (data && data.gijunStkprcYn === 'Y') {
+                                row.getElement().classList.add('row-point-blue');
+                            }
+                        },
+                        columns: [
+                            {
+                                title: "No.", headerSort: false,
+                                formatter: "rownum",
+                                width: 50,
+                                hozAlign: "center",
+                                headerHozAlign: "center",
+                            },
+                            {
+                                title: "파생종목코드",
+                                field: "srsCd",
+                                width: 160,
+                                hozAlign: "left",
+                                headerHozAlign: "center",
+                                headerSort: true
+                            },
+                            {
+                                title: "행사가격",
+                                field: "stkprc",
+                                width: 95,
+                                hozAlign: "right",
+                                headerHozAlign: "center",
+                                headerSort: true,
+                                formatter: function (cell) {
+                                    var val = cell.getValue();
+                                    if (val == null || val === '') return '';
+                                    return Number(val).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+                                }
+                            },
+                            {
+                                title: "만기일자",
+                                field: "exprDate",
+                                width: 110,
+                                hozAlign: "center",
+                                headerHozAlign: "center",
+                                headerSort: true,
+                                formatter: function (cell) {
+                                    var v = cell.getValue();
+                                    return v ? formatDateVal(v) : '';
+                                }
+                            },
+                            {
+                                title: "주식종목",
+                                field: "blbgTckr",
+                                width: 90,
+                                hozAlign: "left",
+                                headerHozAlign: "center",
+                                headerSort: true
+                            },
+                            {
+                                title: "ISIN 코드",
+                                field: "isinCd",
+                                minWidth: 120,
+                                hozAlign: "left",
+                                headerHozAlign: "center",
+                                headerSort: true
+                            },
+                            {
+                                title: "거래소",
+                                field: "exchCd",
+                                width: 70,
+                                hozAlign: "center",
+                                headerHozAlign: "center",
+                                headerSort: true
+                            },
+                            {
+                                title: "통화",
+                                field: "crcCd",
+                                width: 60,
+                                hozAlign: "center",
+                                headerHozAlign: "center",
+                                headerSort: true
+                            },
+                            {
+                                title: "주차",
+                                field: "week",
+                                width: 60,
+                                hozAlign: "center",
+                                headerHozAlign: "center",
+                                headerSort: true
+                            }
+                        ]
+                    });
+
+                    // 행 선택 삼중 안전망 (규칙 05-3)
+                    if (typeof setupTabulatorRowSelection === 'function') {
+                        setupTabulatorRowSelection(gridMaster, function (row, data) {
+                            currentSelectedMasterRow = row;
+                            syncDetail(row, data);
+                        });
+                    }
+                    gridMaster.on("rowClick", function (e, row) {
+                        currentSelectedMasterRow = row;
+                        syncDetail(row, row ? row.getData() : null);
+                    });
+                    gridMaster.on("rowSelectionChanged", function (data, rows) {
+                        if (rows && rows.length > 0) {
+                            currentSelectedMasterRow = rows[0];
+                            syncDetail(rows[0], rows[0].getData());
+                        }
+                    });
+                }
+
+                const elDetail = pane.querySelector('#gridDetail');
+                if (elDetail) {
+                    gridDetail = new Tabulator(elDetail, {
+                        height: "100%",
+                        layout: "fitDataFill",
+                        selectableRows: 1,
+                        placeholder: "조회된 시세 데이터가 없습니다.",
+                        columns: [
+                            {
+                                title: "No.", headerSort: false,
+                                formatter: "rownum",
+                                width: 50,
+                                hozAlign: "center",
+                                headerHozAlign: "center",
+                            },
+                            {
+                                title: "일자",
+                                field: "ymd",
+                                width: 95,
+                                hozAlign: "center",
+                                headerHozAlign: "center",
+                                headerSort: true
+                            },
+                            {
+                                title: "종가",
+                                field: "jonga",
+                                width: 90,
+                                hozAlign: "right",
+                                headerHozAlign: "center",
+                                headerSort: true,
+                                formatter: function (cell) {
+                                    var val = cell.getValue();
+                                    if (val == null || val === '') return '';
+                                    return Number(val).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                                }
+                            },
+                            {
+                                title: "매수가격<br>(BID)",
+                                field: "bid",
+                                width: 90,
+                                hozAlign: "right",
+                                headerHozAlign: "center",
+                                headerSort: true,
+                                headerCssClass: "col-hdr-red",
+                                formatter: function (cell) {
+                                    var val = cell.getValue();
+                                    if (val == null || val === '') return '';
+                                    return '<span class="cell-text-red">' + Number(val).toFixed(2) + '</span>';
+                                }
+                            },
+                            {
+                                title: "매도가격<br>(ASK)",
+                                field: "ask",
+                                width: 90,
+                                hozAlign: "right",
+                                headerHozAlign: "center",
+                                headerSort: true,
+                                headerCssClass: "col-hdr-blue",
+                                formatter: function (cell) {
+                                    var val = cell.getValue();
+                                    if (val == null || val === '') return '';
+                                    return '<span class="cell-text-blue">' + Number(val).toFixed(2) + '</span>';
+                                }
+                            },
+                            {
+                                title: "시간가치",
+                                field: "timeGa",
+                                width: 90,
+                                hozAlign: "right",
+                                headerHozAlign: "center",
+                                headerSort: true,
+                                formatter: function (cell) {
+                                    var val = cell.getValue();
+                                    if (val == null || val === '') return '';
+                                    return Number(val).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                                }
+                            },
+                            {
+                                title: "거래량",
+                                field: "tvol",
+                                width: 90,
+                                hozAlign: "right",
+                                headerHozAlign: "center",
+                                headerSort: true,
+                                formatter: function (cell) {
+                                    var val = cell.getValue();
+                                    if (val == null || val === '') return '';
+                                    return Number(val).toLocaleString();
+                                }
+                            },
+                            {
+                                title: "주차",
+                                field: "week",
+                                width: 60,
+                                hozAlign: "center",
+                                headerHozAlign: "center",
+                                headerSort: true
+                            },
+                            {
+                                title: "수신일시",
+                                field: "loadTime",
+                                minWidth: 140,
+                                hozAlign: "center",
+                                headerHozAlign: "center",
+                                headerSort: true
+                            }
+                        ]
+                    });
+                }
+            }
+
+            // [마스터-디테일 동기화 (syncDetail)]
+            function syncDetail(row, masterRowData) {
+                if (!row) return;
+                var data = masterRowData || (row.getData ? row.getData() : null);
+                if (!data) return;
+
+                var currentKey = (data.srsCd || "");
+                if (lastLoadedMasterKey === currentKey) return;
+                lastLoadedMasterKey = currentKey;
+
+                loadDetailData(data);
+            }
+
+            // [조회 1] 마스터 데이터 조회
+            function loadMasterData() {
+                var codeInput = pane.querySelector("#filterXx");
+                var isinCd = codeInput ? (codeInput.value || "").trim() : "";
+
+                fetch(`/api/usportfoliomodel/srs-cd/master?isinCd=${encodeURIComponent(isinCd)}`)
+                    .then(res => res.json())
+                    .then(data => {
+                        lastLoadedMasterKey = null;
+                        currentSelectedMasterRow = null;
+                        if (gridDetail) gridDetail.clearData();
+
+                        if (gridMaster) {
+                            gridMaster.setData(data || []).then(() => {
+                                applyGridFilter();
+                                var rows = gridMaster.getRows();
+                                if (rows && rows.length > 0) {
+                                    rows[0].select();
+                                }
+                            });
+                        }
+                    })
+                    .catch(err => {
+                        console.error("마스터 조회 실패:", err);
+                        if (typeof showToast === 'function') showToast("데이터 조회 중 오류가 발생했습니다.", "error");
+                    });
+            }
+
+            // [조회 2] 디테일 데이터 조회
+            function loadDetailData(masterData) {
+                if (!masterData || !masterData.srsCd) {
+                    if (gridDetail) gridDetail.clearData();
+                    return;
+                }
+
+                var corpGr = (typeof resolveCorpGr === 'function') ? resolveCorpGr(pane) : '';
+                var ymd = (typeof getFilterYmd === 'function') ? getFilterYmd(pane, 'YYYY-MM-DD') : '';
+
+                if (!corpGr) {
+                    if (typeof showToast === 'function') showToast("회사그룹 정보가 필요합니다.", "warning");
+                    return;
+                }
+                if (!ymd) {
+                    if (typeof showToast === 'function') showToast("종가기준일을 선택해주세요.", "warning");
+                    return;
+                }
+
+                fetch(`/api/usportfoliomodel/srs-cd/detail?corpGr=${encodeURIComponent(corpGr)}&jmCd=${encodeURIComponent(masterData.srsCd)}&ymd=${encodeURIComponent(ymd)}`)
+                    .then(res => res.json())
+                    .then(data => {
+                        if (gridDetail) {
+                            gridDetail.setData(data || []);
+                        }
+                    })
+                    .catch(err => {
+                        console.error("디테일 조회 실패:", err);
+                        if (typeof showToast === 'function') showToast("상세 시세 조회 중 오류가 발생했습니다.", "error");
+                    });
+            }
+
+            // [초기화 4] 스플리터
+            function initSplitter() {
+                if (window.AamsSplitter && typeof window.AamsSplitter.init === 'function') {
+                    window.AamsSplitter.init(pane);
+                }
+            }
+
+            // [초기화 5] 상단 공통 툴바 표준 계약 바인딩
+            function initToolbar() {
+                pane.onSearch = function () {
+                    loadMasterData();
+                };
+
+                pane.onInput = function () {
+                    if (typeof showToast === 'function') showToast("해외파생 생성종목 목록은 조회 전용 화면입니다.", "info");
+                };
+
+                pane.onSave = function () {
+                    if (typeof showToast === 'function') showToast("해외파생 생성종목 목록은 조회 전용 화면입니다.", "info");
+                };
+
+                pane.onDelete = function () {
+                    if (typeof showToast === 'function') showToast("해외파생 생성종목 목록은 조회 전용 화면입니다.", "info");
+                };
+
+                pane.onRefresh = function () {
+                    const searchInput = pane.querySelector('.grid-search-input');
+                    if (searchInput) searchInput.value = '';
+                    if (codeSearchInstance && typeof codeSearchInstance.clear === 'function') {
+                        codeSearchInstance.clear();
+                    }
+                    setDefaultStockFilter();
+                    if (gridMaster) {
+                        gridMaster.clearFilter();
+                        gridMaster.clearData();
+                    }
+                    if (gridDetail) gridDetail.clearData();
+                    lastLoadedMasterKey = null;
+                    currentSelectedMasterRow = null;
+
+                    if (typeof showToast === 'function') showToast("화면이 초기화되었습니다.", "info");
+                };
+
+                pane.onCorpGrChange = function (newCorpGr) {
+                    // 규칙 08 준수: 필터 조건 변경 시 자동 조회 금지
+                };
+
+                pane.onExcel = function () {
+                    if (gridMaster) {
+                        var ymd = (typeof getFilterYmd === 'function') ? getFilterYmd(pane, 'YYYYMMDD') : '';
+                        gridMaster.download("xlsx", "해외파생_생성종목목록_" + ymd + ".xlsx", { sheetName: "생성종목" });
+                    }
+                };
+            }
+
+            // [MDI 단일 진입점 실행]
+            function startInit() {
+                if (isInitialized) return;
+                isInitialized = true;
+
+                initCalendar();
+                initCodeSearch();
+                initGrids();
+                initGridSearch();
+                initSplitter();
+                initToolbar();
+            }
+
+            if (document.readyState === "loading") {
+                document.addEventListener("DOMContentLoaded", startInit);
+            } else {
+                startInit();
+            }
+        })();
+    </script>
+</div>
+</html>

@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.kfp.aams.domain.usportfoliomodel.mapper.Ja051bMapper">
+
+    <!-- d_ja051b1: 운용사별 메일 설정 현황 조회 -->
+    <select id="selectMasterList" resultType="com.kfp.aams.domain.usportfoliomodel.dto.Ja051bMasterDto">
+        SELECT t1.CORP_GR
+             , t1.COMPANY_NAME                              AS corp_nm
+             , TO_CHAR(MAX(cf.GIJUNGA_COM_DT), 'DD HH24:MI:SS') AS com_dt
+             , COUNT(cf.CORP_GR)                            AS cfg_cnt
+          FROM SZX0AA t1
+          LEFT OUTER JOIN MAIL_CFG cf
+            ON cf.CORP_GR = t1.CORP_GR
+        <where>
+            <if test="gr != null and gr != ''">
+                AND t1.CUSTOMER_GR = #{gr}
+            </if>
+        </where>
+         GROUP BY t1.CORP_GR
+                , t1.COMPANY_NAME
+         ORDER BY t1.CORP_GR ASC
+    </select>
+
+    <!-- d_ja051b2: 선택 운용사의 메일 수신 설정 목록 조회 -->
+    <select id="selectDetailList" resultType="com.kfp.aams.domain.usportfoliomodel.dto.Ja051bDetailDto">
+        SELECT t1.CORP_GR
+             , t1.MAIL_GB
+             , t1.MAIL_CD
+             , f_mail_nm(t1.MAIL_GB, t1.CORP_GR, t1.MAIL_CD) AS xx_mail_cd
+             , t1.TO_ADDR
+             , t1.TO_NAME
+             , t1.TO_CC
+             , t1.BIGO
+             , t1.MAIL_GB AS orig_mail_gb
+             , t1.MAIL_CD AS orig_mail_cd
+             , t1.TO_ADDR AS orig_to_addr
+          FROM MAIL_CFG t1
+         WHERE t1.CORP_GR = #{corpGr}
+         ORDER BY t1.MAIL_GB ASC
+                , t1.MAIL_CD ASC
+    </select>
+
+    <!-- MAIL_CFG 신규 등록 -->
+    <insert id="insertDetail" parameterType="com.kfp.aams.domain.usportfoliomodel.dto.Ja051bDetailDto">
+        INSERT INTO MAIL_CFG (
+            CORP_GR, MAIL_GB, MAIL_CD, TO_ADDR, TO_NAME, TO_CC, BIGO
+        ) VALUES (
+            #{corpGr},
+            #{mailGb},
+            #{mailCd},
+            #{toAddr},
+            #{toName},
+            #{toCc},
+            #{bigo}
+        )
+    </insert>
+
+    <!-- MAIL_CFG 수정 -->
+    <update id="updateDetail" parameterType="com.kfp.aams.domain.usportfoliomodel.dto.Ja051bDetailDto">
+        UPDATE MAIL_CFG
+           SET MAIL_GB = #{mailGb}
+             , MAIL_CD = #{mailCd}
+             , TO_ADDR = #{toAddr}
+             , TO_NAME = #{toName}
+             , TO_CC   = #{toCc}
+             , BIGO    = #{bigo}
+         WHERE CORP_GR = #{corpGr}
+           AND MAIL_GB = COALESCE(#{origMailGb}, #{mailGb})
+           AND MAIL_CD = COALESCE(#{origMailCd}, #{mailCd})
+           AND TO_ADDR = COALESCE(#{origToAddr}, #{toAddr})
+    </update>
+
+    <!-- MAIL_CFG 삭제 -->
+    <delete id="deleteDetail" parameterType="com.kfp.aams.domain.usportfoliomodel.dto.Ja051bDetailDto">
+        DELETE FROM MAIL_CFG
+         WHERE CORP_GR = #{corpGr}
+           AND MAIL_GB = COALESCE(#{origMailGb}, #{mailGb})
+           AND MAIL_CD = COALESCE(#{origMailCd}, #{mailCd})
+           AND TO_ADDR = COALESCE(#{origToAddr}, #{toAddr})
+    </delete>
+
+</mapper>

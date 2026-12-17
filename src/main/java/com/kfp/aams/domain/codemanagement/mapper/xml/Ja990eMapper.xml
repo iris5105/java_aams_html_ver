@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.kfp.aams.domain.codemanagement.mapper.Ja990eMapper">
+
+    <!-- Tab 1 Master: 계정과목 목록 (d_ja990e_t1a.srd) -->
+    <select id="selectT1MasterList" resultType="com.kfp.aams.domain.codemanagement.dto.Ja990eT1MasterDto">
+        SELECT GWAMOK AS gwamok
+             , GWAMOK_FNM AS gwamokFnm
+             , GWAMOK_NM AS gwamokNm
+             , GWAMOK_ENM AS gwamokEnm
+             , GWAMOK_GB AS gwamokGb
+             , TAX_GB AS taxGb
+             , INP_GB AS inpGb
+             , KRW_FORMAT AS krwFormat
+             , NUM_FORMAT AS numFormat
+             , GWAMOK_GG AS gwamokGg
+             , JASAN AS jasan
+             , GWAMOK AS origGwamok
+        FROM SZX0GM
+        ORDER BY GWAMOK ASC
+    </select>
+
+    <!-- Tab 1 Detail: 합산계정 목록 (d_ja990e_t1b.srd) -->
+    <select id="selectT1DetailList" resultType="com.kfp.aams.domain.codemanagement.dto.Ja990eT1DetailDto">
+        SELECT cc.GWAMOK AS szx0gmGwamok
+             , cc.HAB_GWAMOK AS gwamok
+             , gm.GWAMOK_FNM AS xxGwamok
+             , cc.YONSAN AS yonsan
+             , cc.GWAMOK AS origSzx0gmGwamok
+             , cc.HAB_GWAMOK AS origGwamok
+        FROM SZX0CC cc
+        LEFT OUTER JOIN SZX0GM gm
+          ON cc.HAB_GWAMOK = gm.GWAMOK
+        WHERE cc.GWAMOK = #{gwamok}
+        ORDER BY cc.HAB_GWAMOK ASC
+    </select>
+
+    <!-- Tab 2 Master: 보고서별 프로그램 목록 (d_ja990e_t2a.srd) -->
+    <select id="selectT2MasterList" resultType="com.kfp.aams.domain.codemanagement.dto.Ja990eT2MasterDto">
+        SELECT DISTINCT we.PGM_ID AS pgmId
+             , we.PGM_ID AS origPgmId
+        FROM SZX0WE we
+        ORDER BY we.PGM_ID ASC
+    </select>
+
+    <!-- Tab 2 Detail: 보고서별 계정과목 목록 (d_ja990e_t2b.srd) -->
+    <select id="selectT2DetailList" resultType="com.kfp.aams.domain.codemanagement.dto.Ja990eT2DetailDto">
+        SELECT we.PGM_ID AS pgmId
+             , we.SEQ_NO AS seqNo
+             , we.GWAMOK AS gwamok
+             , we.DESC_NM AS descNm
+             , we.YONSAN AS yonsan
+             , gm.GWAMOK_FNM AS xxGwamok
+             , we.PGM_ID AS origPgmId
+             , we.SEQ_NO AS origSeqNo
+             , we.GWAMOK AS origGwamok
+        FROM SZX0WE we
+        LEFT OUTER JOIN SZX0GM gm
+          ON gm.GWAMOK = we.GWAMOK
+        WHERE we.PGM_ID = #{pgmId}
+        ORDER BY we.PGM_ID ASC, we.SEQ_NO ASC, we.GWAMOK ASC
+    </select>
+
+    <!-- Tab 3: 분개유형용계정그룹 (d_ja990e_t3.srd) -->
+    <select id="selectT3List" resultType="com.kfp.aams.domain.codemanagement.dto.Ja990eT3Dto">
+        SELECT t1.GWAMOK_GG AS gwamokGg
+             , t1.GG_NM AS ggNm
+             , t1.GR_CD AS grCd
+             , t1.CPOS AS cpos
+             , (SELECT ta.SEBU_CD_NM
+                  FROM SZX0GR ta
+                 WHERE ta.GR_CD = t1.GR_CD
+                   AND ta.SEBU_CD = '.') AS xxGrCd
+             , (SELECT LISTAGG(ta.SEBU_CD, ',') WITHIN GROUP (ORDER BY ta.SEBU_CD)
+                  FROM SZX0GR ta
+                 WHERE ta.GR_CD = t1.GR_CD
+                   AND ta.SEBU_CD != '.') AS jasanDesc
+             , t1.GWAMOK_GG AS origGwamokGg
+             , t1.GR_CD AS origGrCd
+        FROM SZX0GG t1
+        ORDER BY t1.GWAMOK_GG ASC, t1.GR_CD ASC
+    </select>
+
+    <!-- 합산계정 재생성용 조회 -->
+    <select id="selectRebuildTargetsCase1" resultType="map">
+        SELECT t1.GWAMOK AS gwamok
+             , t1.GWAMOK_FNM AS gwamokFnm
+             , t1.GWAMOK_GB AS gwamokGb
+             , t1.TAX_GB AS taxGb
+        FROM SZX0GM t1
+        WHERE (t1.GWAMOK_GB IN ('4', '5') OR t1.GWAMOK BETWEEN 'A0201' AND 'A0399')
+          AND t1.GWAMOK != 'A0252'
+        ORDER BY t1.GWAMOK ASC
+    </select>
+
+    <select id="selectRebuildTargetsB0421" resultType="map">
+        SELECT t1.GWAMOK AS gwamok
+             , t1.GWAMOK_FNM AS gwamokFnm
+             , t1.GWAMOK_GB AS gwamokGb
+        FROM SZX0GM t1
+        WHERE SUBSTR(t1.GWAMOK, 1, 3) IN (
+            SELECT SUBSTR(c.HAB_GWAMOK, 1, 3)
+            FROM SZX0CC c
+            WHERE c.GWAMOK = 'B0411'
+        )
+          AND t1.TAX_GB = '1'
+        ORDER BY t1.GWAMOK ASC
+    </select>
+
+    <select id="selectRebuildTargetsB0422Part1" resultType="map">
+        SELECT t1.GWAMOK AS gwamok
+             , t1.GWAMOK_FNM AS gwamokFnm
+             , t1.GWAMOK_GB AS gwamokGb
+        FROM SZX0GM t1
+        WHERE REGEXP_LIKE(t1.GWAMOK, '[5|6][9]')
+          AND t1.TAX_GB = '1'
+        ORDER BY t1.GWAMOK ASC
+    </select>
+
+    <select id="selectRebuildTargetsB0422Part2" resultType="map">
+        SELECT t1.GWAMOK AS gwamok
+             , t1.GWAMOK_FNM AS gwamokFnm
+        FROM SZX0GM t1
+        WHERE t1.GWAMOK IN (
+            SELECT c.HAB_GWAMOK
+            FROM SZX0CC c
+            WHERE c.GWAMOK IN ('90102', '90103')
+        )
+          AND t1.TAX_GB = '1'
+        ORDER BY t1.GWAMOK ASC
+    </select>
+
+    <!-- 계정과목 코드 변경 시 연쇄 업데이트 -->
+    <update id="updateSkt5bgGwamok">
+        UPDATE SKT5BG SET GWAMOK = #{newGwamok} WHERE GWAMOK = #{oldGwamok}
+    </update>
+    <update id="updateSzx0bzGwamok">
+        UPDATE SZX0BZ SET GWAMOK = #{newGwamok} WHERE GWAMOK = #{oldGwamok}
+    </update>
+    <update id="updateSzx0ccHabGwamok">
+        UPDATE SZX0CC SET HAB_GWAMOK = #{newGwamok} WHERE HAB_GWAMOK = #{oldGwamok}
+    </update>
+    <update id="updateSzx0ckGwamok">
+        UPDATE SZX0CK SET GWAMOK = #{newGwamok} WHERE GWAMOK = #{oldGwamok}
+    </update>
+    <update id="updateSzx0gaGwamok">
+        UPDATE SZX0GA SET GWAMOK = #{newGwamok} WHERE GWAMOK = #{oldGwamok}
+    </update>
+    <update id="updateSzx0weGwamok">
+        UPDATE SZX0WE SET GWAMOK = #{newGwamok} WHERE GWAMOK = #{oldGwamok}
+    </update>
+
+</mapper>

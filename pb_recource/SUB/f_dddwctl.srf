@@ -1,0 +1,167 @@
+﻿global type f_dddwctl from function_object
+end type
+
+forward prototypes
+global function string f_dddwctl (fw_u_dwo dw, string dddw_id, string corp_gr, string add_data, integer iseq, string swhere)
+end prototypes
+
+global function string f_dddwctl (fw_u_dwo dw, string dddw_id, string corp_gr, string add_data, integer iseq, string swhere);LONG  ll, lR, ll_count, lAdd, ll_pos, ll_result
+
+BOOLEAN  lb_add
+
+STRING   ls_dddw_id, ls_columns, ls_tables, ls_where, ls_default, ls_sort, ls_prefix, ls_modify, SQL_Select, SQL_Where
+STRING   la_data []
+
+DATAWINDOWCHILD   ldwc
+
+ads_jTier   dddw_ds
+
+// DDDW 컬럼 ID와 조회용 ID 분리
+ll_pos  = PosA (dddw_ID, " | ")
+
+IF ll_pos>0 Then
+   ls_dddw_id  = MidA (dddw_ID, ll_pos + 3)
+   dddw_ID     = LeftA (dddw_ID, ll_pos - 1)
+ELSE
+   ls_prefix  = LeftA (dddw_ID, 3)
+   CHOOSE CASE ls_prefix
+      CASE "fr_", "to_", "xx_"
+         ls_dddw_id  = MidA (dddw_ID, 4)
+      CASE ELSE
+         ls_dddw_id  = dddw_ID
+   END CHOOSE
+END IF
+
+IF dw.GETCHILD (dddw_ID, ldwc) = -1 THEN RETURN ""
+
+// 추가 데이터는 먼저 분리하여 배열 범위 확인
+lb_add  = NOT F_NULL (add_data)
+
+IF lb_add Then
+   lAdd  = F_GET_ARRAY (add_data, ",", la_data)
+   IF lAdd=0 THEN RETURN ""
+   IF MOD (lAdd, 3)<>0 Then
+      F_MESSAGEBOX ("DDDW", "add_data는 코드, 명칭, 구분의 3개 항목 단위여야 합니다.")
+      RETURN ""
+   END IF
+   IF UpperBound (la_data) < lAdd THEN RETURN ""
+END IF
+
+IF ls_dddw_id<>"dual" Then
+   SELECT sql_columns
+        , sql_tables
+        , sql_where
+        , NVL(sql_remark, 'null')
+     INTO :ls_columns
+        , :ls_tables
+        , :ls_where
+        , :ls_sort
+     FROM WDDDWCTL t1
+    WHERE dddw_id = :ls_dddw_id
+      AND seq     = :iSeq;
+   IF SQLCA.sqlcode ( )<>0 Then
+      F_MESSAGEBOX ("SQLCA", "dddw_id : " + ls_dddw_id + "(" + String (iSeq) + ")")
+      RETURN ""
+   END IF
+
+   // 사용자 정의 SQLCA의 결과 취득 방식 유지
+   ls_columns  = SQLCA.GETITEMSTRING (1)
+   ls_tables   = SQLCA.GETITEMSTRING (2)
+   ls_where    = SQLCA.GETITEMSTRING (3)
+   ls_sort     = SQLCA.GETITEMSTRING (4)
+
+   SQL_Where  = "~r~n WHERE 1=1"
+
+   IF F_NOTNULL (sWhere)   THEN SQL_Where += "~r~n   AND " + F_REPLACE (sWhere, " 00:00:00", "")
+   IF F_NOTNULL (ls_where) THEN SQL_Where += "~r~n   AND " + ls_where
+
+   IF POS (SQL_Where, ":corp_gr") > 0 THEN SQL_Where = F_REPLACE (SQL_Where, ":corp_gr", CORP_GR)
+
+   // SELECT 공통 부분은 한 번만 생성
+   SQL_Select  = "SELECT " + ls_columns + "~r~n FROM " + ls_tables + SQL_Where
+
+   // 기존 정렬 판정 기준 유지
+   IF POS (Lower (SQL_Where), "order")=0 Then
+      IF IsNull (ls_sort) THEN ls_sort = "null"
+
+      IF POS (ls_sort, "#2")>0 Then
+         SQL_Select += "~r~n ORDER BY 2"
+      ELSE
+         SQL_Select += "~r~n ORDER BY 1"
+      END IF
+   END IF
+
+   SQL_Select += "~r~n--~r~n-- dddw_id : " + ls_dddw_id + "(" + string (iSeq) + ")"
+
+   dddw_ds  = CREATE ads_jTier
+
+   ll_result  = SQLCA.sql2ds (dddw_ID, SQL_Select, dddw_ds, "xml")
+
+   // 실제 복사할 행 수 사용
+   ll_count  = dddw_ds.ROWCOUNT ( )
+
+   // 기존 빈 행 생성 방식 유지
+   IF ll_count=0 And NOT lb_add Then
+      lR        = dddw_ds.INSERTROW (0)
+      ll_count  = 1
+   END IF
+
+   // 조회 성공 후 기존 목록 초기화
+   ldwc.RESET ( )
+   IF ll_count > 0 THEN ll_result = dddw_ds.ROWSCOPY (1, ll_count, PRIMARY!, ldwc, 1, PRIMARY!)
+
+   DESTROY dddw_ds
+ELSE
+   ldwc.RESET ( )
+END IF
+
+// 추가 데이터 반영
+IF lb_add Then
+   FOR ll = 1 TO lAdd STEP 3
+      IF F_NVL (la_data [ll + 1], "전체")="전체" Then
+         lR  = ldwc.INSERTROW (1)
+      ELSE
+         lR  = ldwc.INSERTROW (0)
+      END IF
+
+      ldwc.SETITEM (lR, 1, la_data [ll]    )
+      ldwc.SETITEM (lR, 2, la_data [ll + 1])
+      ldwc.SETITEM (lR, 3, la_data [ll + 2])
+   NEXT
+END IF
+
+ll_count  = ldwc.ROWCOUNT ( )
+
+IF ll_count=0 Then
+   lR  = ldwc.INSERTROW (0)
+
+   ldwc.SETITEM (lR, 1, "")
+   ldwc.SETITEM (lR, 2, "")
+   ldwc.SETITEM (lR, 3, "")
+
+   ls_default  = ""
+   ll_count    = 1
+ELSE
+   ls_default  = ldwc.GETITEMSTRING (1, 1)
+   // Default가 여러 개이면 마지막 행 우선: 기존 동작 유지
+   FOR ll = ll_count TO 1 STEP -1
+      IF ldwc.GETITEMSTRING (ll, 3)="Default" Then
+         ls_default  = ldwc.GETITEMSTRING (ll, 1)
+         EXIT
+      END IF
+   NEXT
+END IF
+
+IF ll_count<10 Then
+   ls_modify  = dddw_ID + ".dddw.vscrollbar=no"
+ELSE
+   ls_modify  = dddw_ID + ".dddw.vscrollbar=yes"
+END IF
+
+ls_modify  = dw.MODIFY (ls_modify)
+
+F_DDDWIDTH (dw, dddw_ID)
+
+RETURN ls_default
+end function
+

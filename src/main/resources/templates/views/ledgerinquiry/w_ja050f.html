@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<!--
+    W_JA050F: 점검그룹 및 점검구분 관리 (wt_vertdetail)
+    DataWindow:
+      - dw_c: visible=false, enabled=false
+      - dw_list: d_ja050f1 (SZX0GR, GR_CD='90')
+      - dw_detail: d_ja050f2 (SZX0CK, CHK_NO = dw_list.sebu_cd, gwamok 코드검색 seq=9)
+      - eb_direct_retrieve = true
+-->
+<div class="view-container layout-split ja050f-container layout-mobile-stack-container"
+     th:fragment="ja050fView"
+     data-pgm-id="W_JA050F"
+     th:data-corp-gr="${corpGr}"
+     style="display: flex; flex-direction: column; height: 100%; width: 100%; overflow: hidden;">
+
+    <!-- 1. 상단 공통 툴바 -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- 2. 메인 레이아웃 (좌: d_ja050f1 점검그룹, 우: d_ja050f2 점검구분) -->
+    <div class="layout-split-h split-body" data-split-key="W_JA050F" data-default-ratio="35:65">
+        <!-- 좌측 마스터 그리드 -->
+        <div class="pane-left left-pane aams-grid-frame-owner">
+            <div class="pane-header">
+                <span class="fw-bold small text-secondary"><i class="fa-solid fa-folder-tree me-1"></i> 점검그룹 목록</span>
+            </div>
+            <div class="pane-body">
+                <div id="ja050f-master-grid" class="tabulator-aams-grid" style="height: 100%; width: 100%;"></div>
+            </div>
+        </div>
+
+        <!-- 우측 상세 그리드 -->
+        <div class="pane-right right-pane aams-grid-frame-owner">
+            <div class="pane-header" style="display:flex; justify-content:space-between; align-items:center;">
+                <span class="fw-bold small text-secondary"><i class="fa-solid fa-list-check me-1"></i> 점검구분 상세</span>
+                <div th:replace="~{fragments/grid/detail_nav :: detailNav(targetGrid='#ja050f-detail-grid', fileName='점검구분목록', buttons='0011111001')}"></div>
+            </div>
+            <div class="pane-body">
+                <div id="ja050f-detail-grid" class="tabulator-aams-grid" style="height: 100%; width: 100%;"></div>
+            </div>
+        </div>
+    </div>
+
+    <script th:inline="javascript">
+        (function () {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+            if (!pane) return;
+
+            const serverCorpGr = /*[[${corpGr}]]*/ '';
+            const apiBase = '/api/usportfoliomodel/ja050f';
+
+            let masterGrid = null;
+            let detailGrid = null;
+            let masterCud = null;
+            let detailCud = null;
+            let isInitialized = false;
+            let lastLoadedMasterKey = null;
+            let currentMasterRowData = null;
+
+            function getCorpGr() {
+                return (typeof window.resolveCorpGr === 'function' ? window.resolveCorpGr(pane) : '') || serverCorpGr;
+            }
+
+            function openGwamokSearch(row) {
+                if (!window.DynamicCodeSearch || typeof window.DynamicCodeSearch.openModal !== 'function') {
+                    if (typeof window.showToast === 'function') window.showToast('코드검색 모듈을 찾을 수 없습니다.', 'error');
+                    return;
+                }
+                const d = row.getData() || {};
+                window.DynamicCodeSearch.openModal({
+                    columnNm: 'gwamok',
+                    seq: 9,
+                    corpGr: getCorpGr(),
+                    initialKeyword: d.gwamok || '',
+                    onSelect: function (code, name) {
+                        row.update({
+                            gwamok: code || '',
+                            xxGwamok: name || '',
+                            gwamokNm: name || '',
+                            isUpdated: !d.isNew,
+                            rowStatus: d.isNew ? 'C' : 'U'
+                        });
+                        if (detailCud) detailCud.trackChange(row);
+                    }
+                });
+            }
+
+            function initGrids() {
+                const masterEl = pane.querySelector('#ja050f-master-grid');
+                const detailEl = pane.querySelector('#ja050f-detail-grid');
+
+                if (masterEl) {
+                    masterGrid = new Tabulator(masterEl, {
+                        layout: "fitDataFill",
+                        height: "100%",
+                        placeholder: "조회된 데이터가 없습니다.",
+                        selectableRows: 1,
+                        selectableRowsRollingSelection: false,
+                        editTriggerEvent: "click",
+                        columnDefaults: {
+                            vertAlign: "middle"
+                        },
+                        rowFormatter: function (row) {
+                            if (row.isSelected && row.isSelected()) {
+                                const el = row.getElement();
+                                if (el && !el.classList.contains('tabulator-selected')) {
+                                    el.classList.add('tabulator-selected');
+                                }
+                            }
+                        },
+                        columns: [
+                            { title: "No.", headerSort: false, formatter: "rownum", hozAlign: "center", width: 45, resizable: false, widthGrow: 0 },
+                            {
+                                title: "점검",
+                                field: "sebuCd",
+                                width: 85,
+                                hozAlign: "center",
+                                headerHozAlign: "center",
+                                editor: "input",
+                                cellClick: window.aamsCellEdit
+                            },
+                            {
+                                title: "점검그룹명",
+                                field: "sebuCdNm",
+                                minWidth: 160,
+                                widthGrow: 2,
+                                hozAlign: "left",
+                                headerHozAlign: "center",
+                                editor: "input",
+                                cellClick: window.aamsCellEdit
+                            }
+                        ]
+                    });
+
+                    if (window.AamsCudManager && typeof window.AamsCudManager.create === 'function') {
+                        masterCud = window.AamsCudManager.create(masterGrid);
+                    }
+
+                    masterGrid.on("cellEdited", function (cell) {
+                        const row = cell.getRow();
+                        const d = row.getData();
+                        if (!d) return;
+                        if (!d.isNew) {
+                            row.update({ isUpdated: true, rowStatus: 'U' });
+                        }
+                        if (masterCud) masterCud.trackChange(row);
+                    });
+
+                    if (typeof window.setupTabulatorRowSelection === 'function') {
+                        window.setupTabulatorRowSelection(masterGrid, function (row, data) {
+                            syncDetail(row, data);
+                        });
+                    }
+
+                    masterGrid.on("rowClick", function (e, row) {
+                        syncDetail(row, row ? row.getData() : null);
+                    });
+
+                    masterGrid.on("rowSelectionChanged", function (data, rows) {
+                        if (rows && rows.length > 0) {
+                            syncDetail(rows[0], rows[0].getData());
+                        }
+                    });
+                }
+
+                if (detailEl) {
+                    detailGrid = new Tabulator(detailEl, {
+                        layout: "fitDataFill",
+                        height: "100%",
+                        placeholder: "조회된 데이터가 없습니다.",
+                        selectableRows: 1,
+                        editTriggerEvent: "click",
+                        columnDefaults: {
+                            vertAlign: "middle"
+                        },
+                        columns: [
+                            { title: "No.", headerSort: false, formatter: "rownum", hozAlign: "center", width: 45, resizable: false, widthGrow: 0 },
+                            {
+                                title: "구분",
+                                field: "chkGb",
+                                width: 75,
+                                hozAlign: "center",
+                                headerHozAlign: "center",
+                                editor: "input",
+                                cellClick: window.aamsCellEdit,
+                                formatter: function (cell) {
+                                    return `<span class="cell-text-blue">${cell.getValue() || ''}</span>`;
+                                }
+                            },
+                            {
+                                title: "점검구분명",
+                                field: "chkGbNm",
+                                minWidth: 180,
+                                widthGrow: 2,
+                                hozAlign: "left",
+                                headerHozAlign: "center",
+                                editor: "input",
+                                cellClick: window.aamsCellEdit
+                            },
+                            {
+                                title: "계정과목",
+                                field: "gwamok",
+                                width: 90,
+                                hozAlign: "center",
+                                headerHozAlign: "center",
+                                editor: "input",
+                                cellClick: window.aamsCellEdit
+                            },
+                            {
+                                title: "",
+                                field: "p_xx_gwamok",
+                                width: 30,
+                                hozAlign: "center",
+                                headerSort: false,
+                                resizable: false,
+                                formatter: function () {
+                                    return '<button type="button" class="btn-grid-addon btn-search" title="계정과목 검색"><i class="fa-solid fa-magnifying-glass"></i></button>';
+                                },
+                                cellClick: function (e, cell) {
+                                    e.stopPropagation();
+                                    openGwamokSearch(cell.getRow());
+                                }
+                            },
+                            {
+                                title: "계정과목명",
+                                field: "xxGwamok",
+                                minWidth: 150,
+                                widthGrow: 1,
+                                hozAlign: "left",
+                                headerHozAlign: "center"
+                            }
+                        ]
+                    });
+
+                    if (window.AamsCudManager && typeof window.AamsCudManager.create === 'function') {
+                        detailCud = window.AamsCudManager.create(detailGrid);
+                    }
+
+                    detailGrid.on("cellEdited", function (cell) {
+                        const row = cell.getRow();
+                        const d = row.getData();
+                        if (!d) return;
+                        if (!d.isNew) {
+                            row.update({ isUpdated: true, rowStatus: 'U' });
+                        }
+                        if (detailCud) detailCud.trackChange(row);
+                    });
+                }
+            }
+
+            function syncDetail(row, masterRowData) {
+                if (!row) return;
+                if (!row.isSelected || !row.isSelected()) {
+                    if (masterGrid && typeof masterGrid.deselectRow === 'function') {
+                        masterGrid.deselectRow();
+                    }
+                    row.select();
+                }
+                const el = (typeof row.getElement === 'function') ? row.getElement() : null;
+                if (el && !el.classList.contains('tabulator-selected')) {
+                    el.classList.add('tabulator-selected');
+                }
+                const data = masterRowData || (row.getData ? row.getData() : null);
+                if (!data) return;
+
+                currentMasterRowData = data;
+                const chkNo = (data.sebuCd || '').trim();
+                if (!chkNo) {
+                    if (detailGrid) detailGrid.setData([]);
+                    lastLoadedMasterKey = null;
+                    return;
+                }
+                if (lastLoadedMasterKey === chkNo) return;
+                lastLoadedMasterKey = chkNo;
+
+                fetch(`${apiBase}/detail?chkNo=${encodeURIComponent(chkNo)}`)
+                    .then(res => {
+                        if (!res.ok) throw new Error('HTTP ' + res.status);
+                        return res.json();
+                    })
+                    .then(list => {
+                        const arr = Array.isArray(list) ? list : [];
+                        const formatted = detailCud ? detailCud.formatData(arr) : arr;
+                        if (detailGrid) detailGrid.setData(formatted);
+                    })
+                    .catch(err => {
+                        console.error('ja050f detail fetch error:', err);
+                        if (detailGrid) detailGrid.setData([]);
+                    });
+            }
+
+            function loadMasterData() {
+                lastLoadedMasterKey = null;
+                fetch(`${apiBase}/master`)
+                    .then(res => {
+                        if (!res.ok) throw new Error('HTTP ' + res.status);
+                        return res.json();
+                    })
+                    .then(data => {
+                        const list = Array.isArray(data) ? data : [];
+                        const formatted = masterCud ? masterCud.formatData(list) : list;
+                        if (window.ButtonRole && typeof window.ButtonRole.setSearchState === 'function') {
+                            window.ButtonRole.setSearchState(pane, true);
+                        }
+                        if (!masterGrid) return;
+
+                        masterGrid.setData(formatted).then(function () {
+                            if (list.length > 0) {
+                                setTimeout(function () {
+                                    const rows = masterGrid.getRows();
+                                    if (rows && rows.length > 0) {
+                                        masterGrid.deselectRow();
+                                        rows[0].select();
+                                        syncDetail(rows[0], rows[0].getData());
+                                    }
+                                }, 50);
+                            } else {
+                                if (detailGrid) detailGrid.setData([]);
+                                currentMasterRowData = null;
+                            }
+                        });
+                    })
+                    .catch(err => {
+                        console.error('ja050f master fetch error:', err);
+                        if (masterGrid) masterGrid.setData([]);
+                        if (detailGrid) detailGrid.setData([]);
+                        if (typeof window.showToast === 'function') window.showToast('조회 중 오류가 발생했습니다.', 'error');
+                    });
+            }
+
+            function collectChanges(grid, cud) {
+                if (!grid) return [];
+                if (cud && typeof cud.getChanges === 'function') {
+                    const chg = cud.getChanges();
+                    return [...(chg.inserts || []), ...(chg.updates || []), ...(chg.deletes || [])];
+                }
+                return grid.getData().filter(d => d && (d.isNew || d.isUpdated || d.isDeleted));
+            }
+
+            function saveData() {
+                const masterRows = collectChanges(masterGrid, masterCud);
+                const detailRows = collectChanges(detailGrid, detailCud);
+
+                if (masterRows.length === 0 && detailRows.length === 0) {
+                    if (typeof window.showToast === 'function') window.showToast('변경된 데이터가 없습니다.', 'info');
+                    return;
+                }
+
+                fetch(`${apiBase}/save`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        masterRows: masterRows,
+                        detailRows: detailRows
+                    })
+                })
+                    .then(res => {
+                        if (!res.ok) throw new Error('HTTP ' + res.status);
+                        return res.json();
+                    })
+                    .then(res => {
+                        if (typeof window.showToast === 'function') window.showToast(res.message || '저장되었습니다.', 'success');
+                        loadMasterData();
+                    })
+                    .catch(err => {
+                        console.error('ja050f save error:', err);
+                        if (typeof window.showToast === 'function') window.showToast('저장 중 오류가 발생했습니다.', 'error');
+                    });
+            }
+
+            function addMasterRow() {
+                if (!masterGrid) return;
+                const newRow = {
+                    grCd: '90',
+                    sebuCd: '',
+                    sebuCdNm: '',
+                    isNew: true,
+                    isUpdated: false,
+                    isDeleted: false,
+                    rowStatus: 'C'
+                };
+                if (masterCud && typeof masterCud.addRow === 'function') {
+                    masterCud.addRow(newRow, true);
+                } else {
+                    masterGrid.addRow(newRow, true);
+                }
+            }
+
+            function addDetailRow() {
+                if (!detailGrid) return;
+                const chkNo = currentMasterRowData && currentMasterRowData.sebuCd ? currentMasterRowData.sebuCd.trim() : '';
+                if (!chkNo) {
+                    if (typeof window.showToast === 'function') window.showToast('좌측 점검그룹을 먼저 선택해주세요.', 'warning');
+                    return;
+                }
+                const newRow = {
+                    chkNo: chkNo,
+                    chkGb: '',
+                    chkGbNm: '',
+                    gwamok: '',
+                    xxGwamok: '',
+                    pVisible: 1,
+                    isNew: true,
+                    isUpdated: false,
+                    isDeleted: false,
+                    rowStatus: 'C'
+                };
+                if (detailCud && typeof detailCud.addRow === 'function') {
+                    detailCud.addRow(newRow, true);
+                } else {
+                    detailGrid.addRow(newRow, true);
+                }
+            }
+
+            function startInit() {
+                if (isInitialized) return;
+                isInitialized = true;
+
+                initGrids();
+
+                pane.onRetrieve = pane.onSearch = loadMasterData;
+                pane.onInput = addMasterRow;
+                pane.onCopy = function () {
+                    if (!masterGrid) return;
+                    const sel = masterGrid.getSelectedRows();
+                    if (!sel || sel.length === 0) return;
+                    const src = Object.assign({}, sel[0].getData(), {
+                        origSebuCd: null,
+                        isNew: true,
+                        isUpdated: false,
+                        isDeleted: false,
+                        rowStatus: 'C'
+                    });
+                    if (masterCud && typeof masterCud.addRow === 'function') masterCud.addRow(src, true);
+                    else masterGrid.addRow(src, true);
+                };
+                pane.onDelete = function () {
+                    if (!masterGrid) return;
+                    const sel = masterGrid.getSelectedRows();
+                    if (!sel || sel.length === 0) return;
+                    if (masterCud && typeof masterCud.markDeleted === 'function') masterCud.markDeleted(sel[0]);
+                    else sel[0].delete();
+                };
+                pane.onSave = saveData;
+
+                pane.onDetailAdd = addDetailRow;
+                pane.onDetailCopy = function () {
+                    if (!detailGrid) return;
+                    const sel = detailGrid.getSelectedRows();
+                    if (!sel || sel.length === 0) return;
+                    const src = Object.assign({}, sel[0].getData(), {
+                        origChkGb: null,
+                        isNew: true,
+                        isUpdated: false,
+                        isDeleted: false,
+                        rowStatus: 'C'
+                    });
+                    if (detailCud && typeof detailCud.addRow === 'function') detailCud.addRow(src, true);
+                    else detailGrid.addRow(src, true);
+                };
+                pane.onDetailDelete = function () {
+                    if (!detailGrid) return;
+                    const sel = detailGrid.getSelectedRows();
+                    if (!sel || sel.length === 0) return;
+                    if (detailCud && typeof detailCud.markDeleted === 'function') detailCud.markDeleted(sel[0]);
+                    else sel[0].delete();
+                };
+
+                pane.onExcel = function () {
+                    if (detailGrid) {
+                        detailGrid.download("xlsx", "점검구분목록.xlsx", { sheetName: "점검구분" });
+                    }
+                };
+
+                pane.onClear = pane.onRefresh = function () {
+                    if (masterGrid) masterGrid.clearData();
+                    if (detailGrid) detailGrid.clearData();
+                    if (masterCud) masterCud.reset();
+                    if (detailCud) detailCud.reset();
+                    lastLoadedMasterKey = null;
+                    currentMasterRowData = null;
+                    if (window.ButtonRole && typeof window.ButtonRole.setSearchState === 'function') {
+                        window.ButtonRole.setSearchState(pane, false);
+                    }
+                    if (typeof window.showToast === 'function') window.showToast('화면이 초기화되었습니다.', 'info');
+                };
+
+                // PB eb_direct_retrieve = true
+                setTimeout(function () {
+                    loadMasterData();
+                }, 100);
+            }
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', startInit);
+            } else {
+                startInit();
+            }
+        })();
+    </script>
+</div>
+</html>

@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<div class="view-container layout-single run-container layout-mobile-stack-container" th:fragment="runView" style="display: flex; flex-direction: column; height: 100%; width: 100%; overflow: hidden; background-color: #ffffff; position: relative;">
+
+    <!-- 원장생성 전체화면 로딩 마스킹 오버레이 (작업 중 화면 조작 완전 차단) -->
+    <div id="runProgressAlert" class="view-loading-overlay d-none">
+        <div class="view-loading-card">
+            <div class="view-loading-spinner">
+                <i class="fa-solid fa-circle-notch fa-spin"></i>
+            </div>
+            <div class="view-loading-title">원장생성 작업 진행 중</div>
+            <div id="runProgressText" class="view-loading-desc">
+                작업을 준비하고 있습니다...
+            </div>
+            <div class="view-loading-sub">
+                작업이 완료될 때까지 잠시만 기다려주세요.
+            </div>
+        </div>
+    </div>
+
+    <style>
+        /* 완료 체크박스 스타일 */
+        .run-container .run-checkbox {
+            width: 15px;
+            height: 15px;
+            cursor: default;
+            accent-color: #2563eb;
+            margin: 0;
+            vertical-align: middle;
+        }
+    </style>
+
+    <!-- 1. 상단 공통 툴바 (Row 1) -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- 2. 필터바 (Row 2: 이미지와 100% 동일한 영업일자구간, 작업회사, 원장생성, 에러메세지CLEAR) -->
+    <div class="filter-bar">
+        <div class="filter-left">
+            <th:block th:replace="~{fragments/filter/dc_ftymd_dddw :: filter(labelFYmd='영업일자구간', labelDddw='작업회사')}"></th:block>
+            <button type="button" id="btnExecuteRun" class="btn-run-action btn-keep-text">
+                원장생성
+            </button>
+            <button type="button" id="btnClearError" class="btn-run-action btn-keep-text">
+                에러메세지CLEAR
+            </button>
+        </div>
+
+        <!-- 이미지 우측 액션 버튼 (원장생성, 에러메세지CLEAR) -->
+        <div class="filter-actions d-flex align-items-center gap-2 ms-2">
+
+        </div>
+    </div>
+
+    <!-- 3. 메인 그리드 섹션 (d_run.srd) -->
+    <div class="grid-section">
+        <div class="grid-table-wrapper">
+            <div id="run-grid" class="tabulator-aams-grid" style="height: 100%; width: 100%;"></div>
+        </div>
+    </div>
+
+    <script th:inline="javascript">
+        (function () {
+            var pane = document.currentScript.closest('.tab-pane') || document;
+            var grid = null;
+            var isInitialized = false;
+            var isRunning = false;
+            // Server resolves the active company from the current session cookies/token
+            // before this fragment is rendered. Keep it as the first DDDW default.
+            var initialCorpGr = /*[[${corpGr}]]*/ '';
+            // W_RUN's default period is supplied by the server as today's date.
+            var initialRunDate = /*[[${initialYmd}]]*/ '';
+            var initialFYmd = /*[[${fYmd}]]*/ '';
+            var initialTYmd = /*[[${tYmd}]]*/ '';
+
+            // 작업회사(corpGr)는 common.js의 전역 헬퍼 함수(resolveCorpGr / getFilterCorpGr) 사용
+
+            // 기간 일자는 common.js의 전역 헬퍼 함수(getFilterFymd / getFilterTymd) 사용
+
+            function formatYmdDot(ymdStr) {
+                if (!ymdStr) return '';
+                var clean = ymdStr.toString().replace(/[^0-9]/g, '');
+                if (clean.length === 8) {
+                    return clean.substring(0, 4) + '.' + clean.substring(4, 6) + '.' + clean.substring(6, 8);
+                }
+                return ymdStr.toString().replace(/-/g, '.');
+            }
+
+            // W_RUN의 기본 기간은 서버가 주입한 현재 날짜를 사용한다.
+            function initDefaultDates(targetDate) {
+                var fEl = pane.querySelector('#filterFYmd');
+                var tEl = pane.querySelector('#filterTYmd');
+                if (!fEl && !tEl) return;
+
+                var detectedCorpGr = (typeof resolveCorpGr === 'function') ? resolveCorpGr(pane) : '';
+                var workDate = targetDate;
+
+                if (!workDate && window.WorkDateSyncManager && typeof window.WorkDateSyncManager.getWorkDate === 'function') {
+                    workDate = window.WorkDateSyncManager.getWorkDate(detectedCorpGr);
+                }
+                if (!workDate && window.currentWorkDate) {
+                    workDate = window.currentWorkDate;
+                }
+                if (!workDate && fEl && fEl.getAttribute('value')) {
+                    workDate = fEl.getAttribute('value');
+                }
+
+                var formatted = formatYmdDot(workDate);
+
+                if (formatted) {
+                    if (fEl && (!fEl.value || targetDate)) fEl.value = formatted;
+                    if (tEl && (!tEl.value || targetDate)) tEl.value = formatted;
+                } else if (detectedCorpGr && typeof fetchCommonWorkDate === 'function') {
+                    fetchCommonWorkDate(detectedCorpGr, function(fetchedDate) {
+                        var fDate = formatYmdDot(fetchedDate);
+                        if (fDate) {
+                            if (fEl && (!fEl.value || targetDate)) fEl.value = fDate;
+                            if (tEl && (!tEl.value || targetDate)) tEl.value = fDate;
+                        }
+                    });
+                }
+            }
+
+            // DDDW 초기화: f_dddwctl (dw_c, 'dddw | corp_gr', gaa.corp_gr, '', 1, "")
+            function initDddw() {
+                var dddwSelect = pane.querySelector('#filterDddw');
+                if (!dddwSelect) return;
+
+                var globalCorpGr = initialCorpGr || '';
+                if (!globalCorpGr && typeof resolveCorpGr === 'function') {
+                    globalCorpGr = resolveCorpGr(pane) || '';
+                }
+                if (!globalCorpGr && typeof g_corp_gr !== 'undefined' && g_corp_gr) {
+                    globalCorpGr = g_corp_gr;
+                }
+                if (!globalCorpGr) {
+                    var mainSelect = document.querySelector('#corpGrSelect');
+                    if (mainSelect && mainSelect.value) globalCorpGr = mainSelect.value;
+                }
+
+                if (typeof window.f_dddwctl === 'function') {
+                    window.f_dddwctl(dddwSelect, 'dddw | corp_gr', globalCorpGr, '', 1, '', {
+                        defaultVal: globalCorpGr,
+                        codeTitle: '코드',
+                        nameTitle: '회사명'
+                    }).catch(function (e) {
+                        console.warn('[w_run] f_dddwctl load error:', e);
+                    });
+                }
+            }
+
+            // 그리드 초기화: d_run.srd 명세 및 첨부 이미지 100% 일치
+            function initGrid() {
+                var gridEl = pane.querySelector('#run-grid');
+                if (!gridEl) return;
+
+                grid = new Tabulator(gridEl, {
+                    height: "100%",
+                    layout: "fitDataFill",
+                    selectable: 1,
+                    data: [],
+                    columns: [
+                        { 
+                            title: "No.",
+                            formatter: "rownum", 
+                            width: 50, 
+                            hozAlign: "center", 
+                            headerHozAlign: "center",
+                            headerSort: false
+                        },
+                        { 
+                            title: "프로그램ID", 
+                            field: "pgmId", 
+                            width: 120, 
+                            hozAlign: "center", 
+                            headerHozAlign: "center" 
+                        },
+                        { 
+                            title: "프로그램명", 
+                            field: "pgmNm", 
+                            width: 250, 
+                            hozAlign: "left", 
+                            headerHozAlign: "center" 
+                        },
+                        {
+                            title: "완료",
+                            field: "flag",
+                            width: 60,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            formatter: function (cell) {
+                                var val = cell.getValue();
+                                var isChecked = (val === 'Y' || val === true || val === '1');
+                                return '<input type="checkbox" disabled ' + (isChecked ? 'checked' : '') + ' class="run-checkbox">';
+                            }
+                        },
+                        {
+                            title: "오류 메세지",
+                            field: "errMsg",
+                            minWidth: 400,
+                            hozAlign: "left",
+                            headerHozAlign: "center",
+                            formatter: function (cell) {
+                                var val = cell.getValue() || '';
+                                var rowData = cell.getRow().getData();
+                                if (rowData && rowData.flag === 'N') {
+                                    return '<span class="cell-text-red font-bold">' + val + '</span>';
+                                }
+                                return val;
+                            }
+                        }
+                    ]
+                });
+
+                // 개발 지침 규칙 8번 삼중 안전망
+                if (typeof setupTabulatorRowSelection === "function") {
+                    setupTabulatorRowSelection(grid);
+                }
+                grid.on("rowClick", function (e, row) {
+                    if (row && (!row.isSelected || !row.isSelected())) {
+                        row.select();
+                    }
+                });
+            }
+
+            function loadPrograms() {
+                fetch("/api/common/run/programs")
+                    .then(function (res) { return res.json(); })
+                    .then(function (data) {
+                        if (grid && typeof grid.setData === "function") {
+                            try {
+                                grid.setData(data || []).then(function () {
+                                    var rows = grid.getRows();
+                                    if (rows && rows.length > 0) {
+                                        rows[0].select();
+                                    }
+                                }).catch(function (e) {
+                                    console.warn("[w_run] grid.setData promise warning:", e);
+                                });
+                            } catch(e) {
+                                console.warn("[w_run] grid.setData call warning:", e);
+                            }
+                        }
+                    })
+                    .catch(function (err) {
+                        console.error("[w_run] 프로그램 목록 조회 실패:", err);
+                        if (typeof showToast === "function") showToast("조회 중 오류가 발생했습니다.", "error");
+                    });
+            }
+
+            function formatDate(d) {
+                var yyyy = d.getFullYear();
+                var mm = ('0' + (d.getMonth() + 1)).slice(-2);
+                var dd = ('0' + d.getDate()).slice(-2);
+                return yyyy + '.' + mm + '.' + dd;
+            }
+
+            function parseYmd(ymdStr) {
+                var clean = ymdStr.replace(/[^0-9]/g, '');
+                var y = parseInt(clean.substring(0, 4), 10);
+                var m = parseInt(clean.substring(4, 6), 10) - 1;
+                var d = parseInt(clean.substring(6, 8), 10);
+                return new Date(y, m, d);
+            }
+
+            function getSelectedRunCompany() {
+                var corpSelect = pane.querySelector('#filterDddw');
+                var corpGr = corpSelect && corpSelect.value ? corpSelect.value.trim() : '';
+                var selectedOption = corpSelect && corpSelect.selectedIndex >= 0
+                    ? corpSelect.options[corpSelect.selectedIndex]
+                    : null;
+                var companyName = selectedOption && selectedOption.textContent
+                    ? selectedOption.textContent.trim()
+                    : '';
+                var codePrefix = corpGr ? corpGr + ' :' : '';
+
+                if (codePrefix && companyName.indexOf(codePrefix) === 0) {
+                    companyName = companyName.substring(codePrefix.length).trim();
+                }
+                if (!companyName) companyName = corpGr;
+
+                return {
+                    corpGr: corpGr,
+                    companyName: companyName
+                };
+            }
+
+            async function executeRun() {
+                if (isRunning) return;
+
+                var selectedCompany = getSelectedRunCompany();
+                var corpGr = selectedCompany.corpGr;
+                var fymdStr = getFilterFymd(pane, 'YYYYMMDD');
+                var tymdStr = getFilterTymd(pane, 'YYYYMMDD');
+
+                if (!corpGr) {
+                    if (typeof showToast === "function") showToast("작업회사를 선택해주세요.", "warning");
+                    return;
+                }
+
+                if (fymdStr > tymdStr) {
+                    alert("작업 시작일이 종료일보다 큽니다.");
+                    return;
+                }
+
+                if (!confirm("원장생성 작업을 실행하시겠습니까?\n\n회사코드: " + corpGr
+                    + "\n회사명: " + selectedCompany.companyName
+                    + "\n실행 날짜 구간: " + fymdStr + " ~ " + tymdStr)) {
+                    return;
+                }
+
+                isRunning = true;
+                var progressAlert = pane.querySelector('#runProgressAlert');
+                var progressText = pane.querySelector('#runProgressText');
+                if (progressAlert) progressAlert.classList.remove('d-none');
+
+                var btnRun = pane.querySelector('#btnExecuteRun');
+                var btnClear = pane.querySelector('#btnClearError');
+                if (btnRun) btnRun.disabled = true;
+                if (btnClear) btnClear.disabled = true;
+
+                var startDate = parseYmd(fymdStr);
+                var endDate = parseYmd(tymdStr);
+                var currentDate = new Date(startDate.getTime());
+
+                var rows = grid.getRows();
+                var totalSteps = rows.length;
+                var stoppedOnError = false;
+
+                try {
+                    while (currentDate <= endDate) {
+                        var ymdFormatted = formatDate(currentDate);
+
+                        for (var i = 0; i < totalSteps; i++) {
+                            var row = rows[i];
+                            var data = row.getData();
+                            row.select();
+
+                            if (progressText) {
+                                progressText.textContent = ymdFormatted + ' 작업 진행 중... [' + (i + 1) + '/' + totalSteps + '] ' + (data.pgmNm || data.pgmId);
+                            }
+
+                            var resp = await fetch("/api/common/run/execute-step", {
+                                method: "POST",
+                                headers: {
+                                    "Content-Type": "application/json",
+                                    "X-AAMS-Local-Sql-Error-Handling": "true"
+                                },
+                                body: JSON.stringify({
+                                    corpGr: corpGr,
+                                    ymd: ymdFormatted,
+                                    pgmId: data.pgmId,
+                                    pgmNm: data.pgmNm
+                                })
+                            });
+
+                            var result = await resp.json();
+
+                            if (result.success) {
+                                row.update({
+                                    flag: 'Y',
+                                    errMsg: ymdFormatted + '일 작업을 완료했습니다.'
+                                });
+                            } else {
+                                var errorMessage = data.pgmId + " " + data.pgmNm
+                                    + "\n실행에러 메세지 = [" + (result.outMsg || result.message || '') + "]";
+                                row.update({
+                                    flag: 'N',
+                                    errMsg: result.outMsg || result.message
+                                });
+                                await showErrorDialog(errorMessage, { title: '원장생성 실행 오류' });
+                                stoppedOnError = true;
+                                break;
+                            }
+                        }
+
+                        if (stoppedOnError) break;
+                        currentDate.setDate(currentDate.getDate() + 1);
+                    }
+
+                    if (!stoppedOnError) {
+                        if (progressText) {
+                            progressText.textContent = '점검 결과 확인 중... 잠시만 기다려주세요.';
+                        }
+                        var checkResp = await fetch("/api/common/run/check-results?corpGr=" + encodeURIComponent(corpGr));
+                        var checkList = await checkResp.json();
+                        var checkText = "";
+                        if (checkList && checkList.length > 0) {
+                            checkText = "\n\n[점검 결과]\n" + checkList.map(function (c) { return c.errMsg; }).join("\n");
+                        }
+                        alert("원장생성 작업 완료!" + checkText);
+                    }
+                } catch (err) {
+                    console.error("[w_run] 원장생성 중 오류:", err);
+                    await showErrorDialog("원장생성 처리 중 예외 발생:\n" + (err.message || err), {
+                        title: '원장생성 실행 오류'
+                    });
+                } finally {
+                    isRunning = false;
+                    // 원장생성 작업이 다 완료된 다음에 진행 마스킹 오버레이를 숨김
+                    if (progressAlert) progressAlert.classList.add('d-none');
+                    if (progressText) progressText.textContent = '작업을 준비하고 있습니다...';
+                    if (btnRun) btnRun.disabled = false;
+                    if (btnClear) btnClear.disabled = false;
+                }
+            }
+
+            function clearError() {
+                if (!confirm("오류메세지를 모두 삭제(CLEAR)하시겠습니까?")) return;
+
+                fetch("/api/common/run/clear-error", { method: "POST" })
+                    .then(function (res) { return res.json(); })
+                    .then(function (res) {
+                        if (res.success) {
+                            if (typeof showToast === "function") showToast(res.message || "삭제 완료", "success");
+                            else alert(res.message || "삭제 완료");
+                            loadPrograms();
+                        } else {
+                            if (typeof showToast === "function") showToast("삭제 실패: " + res.message, "error");
+                            else alert("삭제 실패: " + res.message);
+                        }
+                    })
+                    .catch(function (err) {
+                        console.error("[w_run] 오류메세지 삭제 실패:", err);
+                    });
+            }
+
+            function startInit() {
+                if (isInitialized) return;
+                isInitialized = true;
+
+                initDefaultDates();
+
+                // AAMS Range Calendar 초기화
+                if (window.AamsCalendar && typeof window.AamsCalendar.initRange === 'function') {
+                    window.AamsCalendar.initRange('filterFYmd', 'filterTYmd', {
+                        pane: pane,
+                        initialFYmd: initialFYmd,
+                        initialTYmd: initialTYmd,
+                        preserveSameDay: true
+                    });
+                }
+
+                initDddw();
+                initGrid();
+
+                var btnRun = pane.querySelector('#btnExecuteRun');
+                if (btnRun) btnRun.addEventListener('click', executeRun);
+
+                var btnClear = pane.querySelector('#btnClearError');
+                if (btnClear) btnClear.addEventListener('click', clearError);
+
+                // 상단 공통 툴바 표준 계약 (규칙 9)
+                pane.onSearch = function () {
+                    if (isRunning) return;
+                    loadPrograms();
+                };
+                pane.onRetrieve = function () {
+                    if (isRunning) return;
+                    loadPrograms();
+                };
+                pane.onCorpGrChange = function (newCorpGr) {
+                    if (isRunning) return;
+                    initDddw();
+                    initDefaultDates(initialRunDate);
+                };
+                pane.onRefresh = function () {
+                    if (isRunning) return;
+                    if (grid) grid.clearData();
+                    initDefaultDates(initialRunDate);
+                    if (typeof showToast === "function") {
+                        showToast("화면이 초기화되었습니다.", "info");
+                    }
+                };
+
+                if (grid) {
+                    grid.on("tableBuilt", function () {
+                        loadPrograms();
+                    });
+                }
+                // Fallback in case tableBuilt already fired
+                setTimeout(function () {
+                    var rows = grid ? grid.getRows() : [];
+                    if (!rows || rows.length === 0) {
+                        loadPrograms();
+                    }
+                }, 300);
+            }
+
+            if (document.readyState === "loading") {
+                document.addEventListener("DOMContentLoaded", startInit);
+            } else {
+                startInit();
+            }
+        })();
+    </script>
+</div>
+</html>

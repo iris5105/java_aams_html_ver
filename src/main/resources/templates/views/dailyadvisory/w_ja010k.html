@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<div class="view-container layout-split ja010k-container layout-mobile-stack-container" th:fragment="ja010kView">
+
+    <!-- Top Action Control Bar (Row 1) -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <!-- Reusable Common Toolbar Buttons Fragment -->
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <!-- Reusable Common Breadcrumb Fragment -->
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- Filter Bar (Row 2): Rule 14 & Rule 17 - dc_ftymd fragment matching dw_c in w_ja010k.srw -->
+    <div class="filter-bar">
+        <div class="filter-left">
+            <div th:replace="~{fragments/filter/dc_ftymd :: filter(label='조회일자구간', fYmd=${fymd}, tYmd=${tymd})}"></div>
+        </div>
+        <div class="filter-actions">
+            <!-- Quick search input for Detail Grid -->
+            <div class="filter-item">
+                <input type="text" id="filterFundKeyword" class="filter-input" placeholder="종목 검색 (코드, 명칭)" style="width: 180px; font-size: 12px;" />
+            </div>
+        </div>
+    </div>
+
+    <!-- Split Master-Detail Layout (Horizontal Split: Left Master 25%, Right Detail 75%) -->
+    <div class="layout-split-h split-body" data-split-key="W_JA010K" data-default-ratio="25:75">
+        
+        <!-- Left Master Section: Fund Account List (d_ja010k1) -->
+        <div class="pane-left master-section">
+            <div class="pane-header">
+                <span><i class="fa-solid fa-list" style="margin-right: 6px;"></i> 펀드 목록</span>
+            </div>
+            <div class="pane-body">
+                <div id="ja010k-master-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+            </div>
+        </div>
+
+        <!-- Right Detail Section: Demand Forecast Account Detail (d_ja010k2) -->
+        <div class="pane-right detail-section">
+            <div class="pane-header">
+                <span><i class="fa-solid fa-table-list" style="margin-right: 6px;"></i> 수요예측 참여 상세 (<span id="selected-fund-name" style="color: #2563eb;">선택된 펀드 없음</span>)</span>
+                <div th:replace="~{fragments/grid/detail_nav :: detailNav(targetGrid='#ja010k-detail-grid', fileName='수요예측참여상세', buttons='0010011001')}"></div>
+            </div>
+            <div class="pane-body">
+                <div id="ja010k-detail-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+            </div>
+        </div>
+
+    </div>
+
+
+
+    <!-- Page Specific Script for w_ja010k -->
+    <script th:inline="javascript">
+        (function() {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+
+            let gridMaster = null;
+            let gridDetail = null;
+            let cudManagerDetail = null;
+            let isInitialized = false;
+            let lastLoadedMasterKey = null;
+            let currentSelectedMaster = null;
+            let masterAllData = [];
+            let detailAllData = [];
+
+
+            function getFilterDates() {
+                const fInput = pane ? pane.querySelector("#filterFYmd") : document.getElementById("filterFYmd");
+                const tInput = pane ? pane.querySelector("#filterTYmd") : document.getElementById("filterTYmd");
+                let fYmd = fInput ? (fInput.value || "") : "";
+                let tYmd = tInput ? (tInput.value || "") : "";
+                return {
+                    fYmd: fYmd.replace(/\./g, '-'),
+                    tYmd: tYmd.replace(/\./g, '-')
+                };
+            }
+
+
+            // Date Formatter Helper: common.js의 formatDateDot 사용
+
+            // Number Formatter Helpers
+            function numFormatter(cell) {
+                const val = cell.getValue();
+                if (val == null || val === "" || isNaN(val)) return "0";
+                return Math.round(Number(val)).toLocaleString();
+            }
+
+            function percentFormatter(cell) {
+                const val = cell.getValue();
+                if (val == null || val === "" || isNaN(val)) return "0.00";
+                return Number(val).toFixed(2);
+            }
+
+            // Master Columns (d_ja010k1.srd - Matching PB Screenshot: No, 펀드코드, 펀드명, 재계약일)
+            const masterColumns = [
+                {
+                    title: "No.", headerSort: false,
+                    field: "fseq",
+                    formatter: "rownum",
+                    width: 50,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    frozen: true
+                },
+                {
+                    title: "펀드코드",
+                    field: "fundCd",
+                    width: 80,
+                    hozAlign: "center",
+                    headerHozAlign: "center"
+                },
+                {
+                    title: "펀드명",
+                    field: "fundNm",
+                    minWidth: 125,
+                    hozAlign: "left",
+                    headerHozAlign: "center"
+                },
+                {
+                    title: "재계약일",
+                    field: "reSeoljYmd",
+                    width: 95,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    formatter: cell => formatDateVal(cell.getValue())
+                }
+            ];
+
+            // Detail Columns (d_ja010k2.srd - Exactly matching PB Screenshot)
+            const detailColumns = [
+                {
+                    title: "No.", headerSort: false,
+                    field: "fseq",
+                    formatter: "rownum",
+                    width: 48,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    frozen: true
+                },
+                {
+                    title: "일자",
+                    field: "ymd",
+                    width: 90,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    formatter: cell => formatDateVal(cell.getValue())
+                },
+                {
+                    title: "종목코드",
+                    field: "jmCd",
+                    width: 95,
+                    hozAlign: "center",
+                    headerHozAlign: "center"
+                },
+                {
+                    title: "종목명",
+                    field: "jmNm",
+                    minWidth: 140,
+                    hozAlign: "left",
+                    headerHozAlign: "center"
+                },
+                {
+                    title: "자산구분",
+                    field: "gubun",
+                    width: 70,
+                    hozAlign: "center",
+                    headerHozAlign: "center"
+                },
+                {
+                    title: "소속",
+                    field: "dancGb",
+                    width: 70,
+                    hozAlign: "center",
+                    headerHozAlign: "center"
+                },
+                {
+                    title: "평가액",
+                    field: "sigaAek",
+                    width: 105,
+                    hozAlign: "right",
+                    headerHozAlign: "center",
+                    formatter: numFormatter
+                },
+                {
+                    title: "가격",
+                    field: "sise",
+                    width: 80,
+                    hozAlign: "right",
+                    headerHozAlign: "center",
+                    formatter: numFormatter
+                },
+                {
+                    title: "벤처합계",
+                    field: "ventureTotal",
+                    width: 95,
+                    hozAlign: "right",
+                    headerHozAlign: "center",
+                    formatter: numFormatter
+                },
+                {
+                    title: "벤처신주",
+                    field: "ventureNew",
+                    width: 95,
+                    hozAlign: "right",
+                    headerHozAlign: "center",
+                    formatter: numFormatter
+                },
+                {
+                    title: "벤처구주",
+                    field: "vcOld",
+                    width: 95,
+                    hozAlign: "right",
+                    headerHozAlign: "center",
+                    cssClass: "cell-editable-blue col-vc-old-header",
+                    formatter: numFormatter,
+                    editor: "number",
+                    cellClick: aamsCellEdit,
+                    cellEdited: function(cell) {
+                        const row = cell.getRow();
+                        const data = row.getData();
+                        let vcOld = parseFloat(cell.getValue()) || 0;
+                        if (vcOld < 0) vcOld = 0;
+                        const ventureTotal = parseFloat(data.ventureTotal) || 0;
+                        const sigaAek = parseFloat(data.sigaAek) || 0;
+                        const totalNav = parseFloat(data.totalNav) || 0;
+
+                        const ventureNew = ventureTotal - vcOld;
+                        let ventureNewPer = 0;
+                        let ventureOldPer = 0;
+                        let ventureTotalPer = 0;
+
+                        if (totalNav !== 0 && ventureTotal !== 0) {
+                            ventureNewPer = (sigaAek * (1 - (vcOld / ventureTotal)) * 100) / totalNav;
+                            ventureOldPer = (sigaAek * (vcOld / ventureTotal) * 100) / totalNav;
+                            ventureTotalPer = (sigaAek * 100) / totalNav;
+                        }
+
+                        row.update({
+                            vcOld: vcOld,
+                            ventureNew: ventureNew,
+                            ventureNewPer: Number(ventureNewPer.toFixed(2)),
+                            ventureOldPer: Number(ventureOldPer.toFixed(2)),
+                            ventureTotalPer: Number(ventureTotalPer.toFixed(2)),
+                            isUpdated: true
+                        });
+                    }
+                },
+                {
+                    title: "벤처합계비율(%)",
+                    field: "ventureTotalPer",
+                    width: 105,
+                    hozAlign: "right",
+                    headerHozAlign: "center",
+                    formatter: percentFormatter
+                },
+                {
+                    title: "벤처신주비율(%)",
+                    field: "ventureNewPer",
+                    width: 105,
+                    hozAlign: "right",
+                    headerHozAlign: "center",
+                    formatter: percentFormatter
+                },
+                {
+                    title: "벤처구주비율(%)",
+                    field: "ventureOldPer",
+                    width: 105,
+                    hozAlign: "right",
+                    headerHozAlign: "center",
+                    formatter: percentFormatter
+                },
+                {
+                    title: "벤처지정 시작일자",
+                    field: "ventureStart",
+                    width: 110,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    formatter: cell => formatDateVal(cell.getValue())
+                },
+                {
+                    title: "벤처지정 종료일자",
+                    field: "ventureEnd",
+                    width: 110,
+                    hozAlign: "center",
+                    headerHozAlign: "center",
+                    formatter: cell => formatDateVal(cell.getValue())
+                }
+            ];
+
+            // Detail Synchronizer (Rule 8, 10)
+            function syncDetail(row, masterRowData) {
+                if (!row) return;
+                if (!row.isSelected || !row.isSelected()) {
+                    row.select();
+                }
+                const data = masterRowData || (row.getData ? row.getData() : null);
+                if (!data) return;
+
+                const corpGr = resolveCorpGr(pane);
+                const dates = getFilterDates();
+                const currentKey = (corpGr || "") + "_" + (dates.fYmd || "") + "_" + (dates.tYmd || "") + "_" + (data.fundCd || "");
+                if (lastLoadedMasterKey === currentKey) return;
+                lastLoadedMasterKey = currentKey;
+                currentSelectedMaster = data;
+
+                const nameEl = pane ? pane.querySelector("#selected-fund-name") : document.getElementById("selected-fund-name");
+                if (nameEl) {
+                    nameEl.textContent = `${data.fundNm || ''} (${data.fundCd || ''})`;
+                }
+
+                loadDetailGrid(corpGr, dates.fYmd, dates.tYmd, data.fundCd);
+            }
+
+            // Detail Grid Data Loader
+            function loadDetailGrid(corpGr, fYmd, tYmd, fundCd) {
+                if (!gridDetail) return;
+
+                const url = `/api/daily/ja010k/detail?corpGr=${encodeURIComponent(corpGr)}&fymd=${encodeURIComponent(fYmd)}&tymd=${encodeURIComponent(tYmd)}&fundCd=${encodeURIComponent(fundCd)}`;
+
+                fetch(url)
+                    .then(res => res.json())
+                    .then(data => {
+                        const formatted = cudManagerDetail ? cudManagerDetail.formatData(data) : (data || []);
+                        detailAllData = formatted;
+                        gridDetail.setData(detailAllData).then(() => {
+                            applyDetailFilter();
+                        });
+                    })
+                    .catch(err => {
+                        console.error("Failed to load detail data:", err);
+                        gridDetail.clearData();
+                        detailAllData = [];
+                    });
+            }
+
+            // Master Grid Data Loader
+            function loadMasterGrid() {
+                const corpGr = resolveCorpGr(pane);
+                const dates = getFilterDates();
+                if (!corpGr) {
+                    if (window.AamsModal) window.AamsModal.alert("회사그룹을 선택해주세요.");
+                    return;
+                }
+                if (!dates.tYmd) {
+                    if (window.AamsModal) window.AamsModal.alert("조회일자를 입력해주세요.");
+                    return;
+                }
+
+                lastLoadedMasterKey = null;
+                currentSelectedMaster = null;
+                if (gridDetail) gridDetail.clearData();
+                detailAllData = [];
+
+                const nameEl = pane ? pane.querySelector("#selected-fund-name") : document.getElementById("#selected-fund-name");
+                if (nameEl) nameEl.textContent = "선택된 펀드 없음";
+
+                const url = `/api/daily/ja010k/master?corpGr=${encodeURIComponent(corpGr)}&tymd=${encodeURIComponent(dates.tYmd)}`;
+
+                fetch(url)
+                    .then(res => res.json())
+                    .then(data => {
+                        masterAllData = data || [];
+                        gridMaster.setData(masterAllData).then(() => {
+                            if (masterAllData && masterAllData.length > 0) {
+                                const rows = gridMaster.getRows();
+                                if (rows && rows.length > 0) {
+                                    rows[0].select();
+                                    syncDetail(rows[0], rows[0].getData());
+                                }
+                            }
+                        });
+                    })
+                    .catch(err => {
+                        console.error("Failed to load master data:", err);
+                        gridMaster.clearData();
+                        masterAllData = [];
+                    });
+            }
+
+            // Detail Grid Quick Search Filter (종목코드, 종목명, 펀드코드, 자산구분, 소속 등 실시간 필터)
+            function applyDetailFilter() {
+                if (!gridDetail) return;
+                const kwInput = pane ? pane.querySelector("#filterFundKeyword") : document.getElementById("filterFundKeyword");
+                const kw = kwInput ? kwInput.value.trim().toLowerCase() : "";
+
+                if (!kw) {
+                    gridDetail.clearFilter();
+                } else {
+                    gridDetail.setFilter(function(data) {
+                        const jmCd = (data.jmCd || "").toLowerCase();
+                        const jmNm = (data.jmNm || "").toLowerCase();
+                        const fundCd = (data.fundCd || "").toLowerCase();
+                        const gubun = (data.gubun || "").toLowerCase();
+                        const dancGb = (data.dancGb || "").toLowerCase();
+                        return jmCd.includes(kw) || jmNm.includes(kw) || fundCd.includes(kw) || gubun.includes(kw) || dancGb.includes(kw);
+                    });
+                }
+
+            }
+
+            // Initialization Function
+            function initGrids() {
+                const masterEl = pane ? pane.querySelector("#ja010k-master-grid") : document.getElementById("ja010k-master-grid");
+                const detailEl = pane ? pane.querySelector("#ja010k-detail-grid") : document.getElementById("ja010k-detail-grid");
+
+                if (!masterEl || !detailEl) return;
+
+                // 1) Initialize Master Grid
+                gridMaster = new Tabulator(masterEl, {
+                    data: [],
+                    layout: "fitDataFill",
+                    selectable: 1,
+                    columns: masterColumns,
+                    height: "100%",
+                    placeholder: "조회된 펀드 목록이 없습니다."
+                });
+
+                // Rule 8: Triple Fallback Row Selection for Master Grid
+                if (typeof setupTabulatorRowSelection === 'function') {
+                    setupTabulatorRowSelection(gridMaster, function(row, data) {
+                        syncDetail(row, data);
+                    });
+                }
+                gridMaster.on("rowClick", function(e, row) {
+                    syncDetail(row, row ? row.getData() : null);
+                });
+                gridMaster.on("rowSelectionChanged", function(data, rows) {
+                    if (rows && rows.length > 0) {
+                        syncDetail(rows[0], rows[0].getData());
+                    }
+                });
+
+                // 2) Initialize Detail Grid
+                gridDetail = new Tabulator(detailEl, {
+                    data: [],
+                    layout: "fitDataFill",
+                    selectableRows: 1,
+                    editTriggerEvent: "click",
+                    columns: detailColumns,
+                    height: "100%",
+                    placeholder: "조회된 상세 내역이 없습니다."
+                });
+
+                cudManagerDetail = AamsCudManager.create(gridDetail);
+
+                if (typeof setupTabulatorRowSelection === 'function') {
+                    setupTabulatorRowSelection(gridDetail);
+                }
+
+                // Filter keyword input for Detail Grid
+                const kwInput = pane ? pane.querySelector("#filterFundKeyword") : document.getElementById("filterFundKeyword");
+                if (kwInput) {
+                    kwInput.addEventListener("input", applyDetailFilter);
+                }
+
+                // Initial Load
+                setTimeout(loadMasterGrid, 100);
+            }
+
+            // Save Function (Rule 9)
+            function save() {
+                if (!gridDetail) return;
+                const changes = cudManagerDetail ? cudManagerDetail.getChanges() : { updates: [] };
+                const updatedList = changes.updates;
+
+                if (!updatedList || updatedList.length === 0) {
+                    if (window.AamsModal) window.AamsModal.alert("수정된 벤처구주 내역이 없습니다.");
+                    else if (typeof showToast === "function") showToast("수정된 벤처구주 내역이 없습니다.", "info");
+                    else alert("수정된 벤처구주 내역이 없습니다.");
+                    return;
+                }
+
+                const corpGr = resolveCorpGr(pane);
+                const saveDto = {
+                    updatedList: updatedList.map(r => ({
+                        corpGr: corpGr,
+                        ymd: r.ymd,
+                        fundCd: r.fundCd,
+                        jmGr: r.jmGr,
+                        jmCd: r.jmCd,
+                        buyDate: r.buyDate,
+                        chasu: r.chasu,
+                        vcOld: r.vcOld
+                    }))
+                };
+
+                const doSave = function() {
+                    fetch("/api/daily/ja010k/save", {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify(saveDto)
+                    })
+                    .then(res => res.json())
+                    .then(res => {
+                        if (res.success) {
+                            if (cudManagerDetail) cudManagerDetail.reset();
+                            if (window.AamsModal) {
+                                window.AamsModal.alert("저장이 완료되었습니다.", () => {
+                                    if (currentSelectedMaster) {
+                                        const dates = getFilterDates();
+                                        lastLoadedMasterKey = null;
+                                        loadDetailGrid(corpGr, dates.fYmd, dates.tYmd, currentSelectedMaster.fundCd);
+                                    }
+                                });
+                            } else {
+                                if (typeof showToast === "function") showToast("저장이 완료되었습니다.", "success");
+                                else alert("저장이 완료되었습니다.");
+                                if (currentSelectedMaster) {
+                                    const dates = getFilterDates();
+                                    lastLoadedMasterKey = null;
+                                    loadDetailGrid(corpGr, dates.fYmd, dates.tYmd, currentSelectedMaster.fundCd);
+                                }
+                            }
+                        } else {
+                            if (window.AamsModal) window.AamsModal.alert(res.message || "저장 중 오류가 발생했습니다.");
+                            else alert(res.message || "저장 중 오류가 발생했습니다.");
+                        }
+                    })
+                    .catch(err => {
+                        console.error("Failed to save:", err);
+                        if (window.AamsModal) window.AamsModal.alert("저장 통신 오류가 발생했습니다.");
+                        else alert("저장 통신 오류가 발생했습니다.");
+                    });
+                };
+
+                if (window.AamsModal) {
+                    window.AamsModal.confirm("수정된 벤처구주 금액을 저장하시겠습니까?", doSave);
+                } else {
+                    if (confirm("수정된 벤처구주 금액을 저장하시겠습니까?")) {
+                        doSave();
+                    }
+                }
+            }
+
+            // Toolbar Contract Binding (Rule 9)
+            if (pane) {
+                pane.onSearch = function() {
+                    loadMasterGrid();
+                };
+                pane.onSave = function() {
+                    save();
+                };
+                pane.onCorpGrChange = function() {
+                    currentSelectedMaster = null;
+                    lastLoadedMasterKey = null;
+                };
+                pane.onExcel = function() {
+                    if (gridDetail) {
+                        gridDetail.download("xlsx", `수요예측참여표_${currentSelectedMaster ? currentSelectedMaster.fundCd : ''}.xlsx`);
+                    }
+                };
+                pane.onRefresh = function() {
+                    if (cudManagerDetail) cudManagerDetail.reset();
+                    if (gridMaster) gridMaster.clearData();
+                    if (gridDetail) {
+                        gridDetail.clearFilter();
+                        gridDetail.clearData();
+                    }
+                    detailAllData = [];
+                    currentSelectedMaster = null;
+                    lastLoadedMasterKey = null;
+                    const kwInput = pane ? pane.querySelector("#filterFundKeyword") : document.getElementById("filterFundKeyword");
+                    if (kwInput) kwInput.value = "";
+                    const nameEl = pane ? pane.querySelector("#selected-fund-name") : document.getElementById("selected-fund-name");
+                    if (nameEl) nameEl.textContent = "선택된 펀드 없음";
+                    if (typeof showToast === "function") {
+                        showToast("화면이 초기화되었습니다.", "info");
+                    }
+                };
+            }
+
+            // Rule 11: Single Entry Point (isInitialized guard)
+            function startInit() {
+                if (isInitialized) return;
+                isInitialized = true;
+                initFilterCalendar(pane);
+                initGrids();
+            }
+
+            if (document.readyState === "complete" || document.readyState === "interactive") {
+                startInit();
+            } else {
+                document.addEventListener("DOMContentLoaded", startInit);
+            }
+
+        })();
+    </script>
+</div>
+</html>

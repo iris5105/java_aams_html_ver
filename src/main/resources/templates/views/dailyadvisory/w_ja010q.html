@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<div class="view-container layout-split ja010q-container layout-mobile-stack-container" th:fragment="ja010qView" data-pgm-id="W_JA010Q"
+     th:data-initial-ymd="${initialYmd}"
+     th:data-corp-gr="${corpGr}"
+     style="display: flex; flex-direction: column; height: 100%; width: 100%; overflow: hidden;">
+
+    <style>
+        /* 상단 툴바: [닫기], [조회], [엑셀]만 노출 */
+        .ja010q-container .btn-refresh,
+        .ja010q-container .btn-input,
+        .ja010q-container .btn-delete,
+        .ja010q-container .btn-save {
+            display: none !important;
+        }
+        .ja010q-container .btn-excel {
+            display: inline-flex !important;
+        }
+    </style>
+
+    <!-- 1. 상단 공통 툴바 (Row 1: [닫기] [조회] [엑셀] + 브레드크럼) -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- 2. 상단 필터바 (Row 2: 조회기준일 dc_ymd 프래그먼트) -->
+    <div class="filter-bar">
+        <th:block th:replace="~{fragments/filter/dc_ymd :: filter(label='조회기준일')}"></th:block>
+    </div>
+
+    <!-- 3. 메인 분할 영역 (좌: d_ja010q 그리드, 우: RD 리포트 뷰어) -->
+    <div class="layout-split-h split-body" data-split-key="W_JA010Q" data-default-ratio="38:62">
+        <!-- 좌측: 펀드 목록 그리드 -->
+        <div class="pane-left left-pane">
+            <div class="pane-header">
+                <span><i class="fa-solid fa-list" style="margin-right: 6px;"></i> 계좌(펀드) 목록</span>
+            </div>
+            <div class="pane-body">
+                <div id="ja010q-grid" class="tabulator-aams-grid" style="height: 100%; width: 100%;"></div>
+            </div>
+        </div>
+
+        <!-- 우측: RD Report 리포트 미리보기 뷰어 -->
+        <div th:replace="~{fragments/report/report_viewer :: reportViewerPane(reportTitle='성과보수 상세내역', defaultStatus='선택된 계좌 없음')}"></div>
+    </div>
+
+    <!-- 모바일 전용 리포트 모달 (width <= 876px) -->
+    <div th:replace="~{fragments/report/report_viewer :: reportMobileModal(modalId='ja010qMobileModal', modalTitle='성과보수 상세내역 리포트')}"></div>
+
+    <script>
+        (function () {
+            var currentPane = document.currentScript.closest('.tab-pane');
+            if (!currentPane) currentPane = document;
+
+            var grid = null;
+            var isInitialized = false;
+            var lastLoadedMasterKey = null;
+            var currentSelectedRowData = null;
+
+            // 회사그룹 및 조회일자는 common.js의 전역 헬퍼 함수(resolveCorpGr, getFilterYmd) 사용
+            // formatDateDot은 common.js의 전역 함수 사용
+
+            function initGrid() {
+                var gridEl = currentPane.querySelector('#ja010q-grid');
+                if (!gridEl) return;
+
+                // srd 명세 및 스크린샷 1:1 일치 컬럼 정의 (fitDataFill로 패널 너비를 자연스럽게 채움)
+                grid = new Tabulator(gridEl, {
+                    height: "100%",
+                    layout: "fitDataFill",
+                    selectable: 1,
+                    data: [],
+                    columnDefaults: {
+                        vertAlign: "middle"
+                    },
+                    columns: [
+                        {
+                            title: "No.", headerSort: false,
+                            formatter: "rownum",
+                            width: 45,
+                            hozAlign: "center",
+                            headerHozAlign: "center"
+                        },
+                        {
+                            title: "펀드코드",
+                            field: "fundCd",
+                            width: 75,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            headerCssClass: "col-hdr-green",
+                            formatter: function (cell) {
+                                var val = cell.getValue() || '';
+                                return '<span class="cell-text-green">' + val + '</span>';
+                            }
+                        },
+                        {
+                            title: "펀드명",
+                            field: "fundNm",
+                            minWidth: 130,
+                            hozAlign: "left",
+                            headerHozAlign: "center"
+                        },
+                        {
+                            title: "전결산일",
+                            field: "bfGyulYmd",
+                            width: 90,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            formatter: function (cell) {
+                                return formatDateDot(cell.getValue());
+                            }
+                        },
+                        {
+                            title: "후결산일",
+                            field: "afGyulYmd",
+                            width: 90,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            formatter: function (cell) {
+                                return formatDateDot(cell.getValue());
+                            }
+                        },
+                        {
+                            title: "계약해지일",
+                            field: "haejiYmd",
+                            width: 90,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            headerCssClass: "col-hdr-red",
+                            formatter: function (cell) {
+                                var val = cell.getValue();
+                                if (!val) return "";
+                                var fmt = formatDateDot(val);
+                                return '<span class="cell-text-red">' + fmt + '</span>';
+                            }
+                        }
+                    ]
+                });
+
+                // 개발지침 규칙 8번: 삼중 안전망 (setupTabulatorRowSelection + rowClick + rowSelectionChanged)
+                if (typeof setupTabulatorRowSelection === "function") {
+                    setupTabulatorRowSelection(grid, function (row, data) {
+                        syncDetail(row, data, false);
+                    }, { autoSelectFirst: false });
+                }
+                grid.on("rowClick", function (e, row) {
+                    var isRealClick = e && (e.isTrusted !== false);
+                    syncDetail(row, row ? row.getData() : null, isRealClick);
+                });
+                grid.on("rowSelectionChanged", function (data, rows) {
+                    if (rows && rows.length > 0 && !isMobileView()) {
+                        syncDetail(rows[0], rows[0].getData(), false);
+                    }
+                });
+            }
+
+            // AamsReport 통합 바인딩 (5종 내보내기, 새 창, 모바일 모달, 로딩 제어, 자동 반응형 리사이즈)
+            var reportViewer = (window.AamsReport && typeof window.AamsReport.bindViewer === 'function')
+                ? window.AamsReport.bindViewer(currentPane, {
+                    reportFile: 'rd_ja010q.mrd',
+                    modalId: 'ja010qMobileModal',
+                    zoom: 120,
+                    grid: function () { return grid; },
+                    getCorpGr: function () { return resolveCorpGr(currentPane); },
+                    buildParams: function (data) { return buildReportParams(data); },
+                    getTitle: function (data) {
+                        return (data.fundNm || '') + ' (' + (data.fundCd || '') + ') 성과보수 상세내역';
+                    },
+                    getStatus: function (data, params) {
+                        return "기준일: " + formatDateDot(params.ymd);
+                    },
+                    getDownloadName: function (data, params) {
+                        var safeFundNm = (data.fundNm || '').trim().replace(new RegExp('[\\\\/:*?"<>|]', 'g'), "_") || "성과보수상세";
+                        return params.ymd + "_" + safeFundNm + "(" + (data.fundCd || '') + ")";
+                    }
+                })
+                : null;
+
+            function isMobileView() {
+                if (window.AamsReport && typeof window.AamsReport.isMobileView === 'function') {
+                    return window.AamsReport.isMobileView(currentPane);
+                }
+                var right = currentPane.querySelector('.right-pane') || currentPane.querySelector('.split-right') || currentPane.querySelector('.report-card');
+                if (right && window.getComputedStyle(right).display === 'none') return true;
+                return window.matchMedia('(max-width: 876px)').matches || window.innerWidth <= 876 || (currentPane.clientWidth > 0 && currentPane.clientWidth <= 876);
+            }
+
+            function syncDetail(row, masterRowData, isUserClick) {
+                if (!row) return;
+                if (!row.isSelected || !row.isSelected()) {
+                    if (grid && typeof grid.deselectRow === 'function') {
+                        grid.deselectRow();
+                    }
+                    row.select();
+                }
+                var el = (typeof row.getElement === 'function') ? row.getElement() : null;
+                if (el && !el.classList.contains('tabulator-selected')) {
+                    el.classList.add('tabulator-selected');
+                }
+                var data = masterRowData || (row.getData ? row.getData() : null);
+                if (!data) return;
+
+                currentSelectedRowData = data;
+
+                if (isMobileView()) {
+                    if (isUserClick && reportViewer) {
+                        reportViewer.openMobile(data);
+                    }
+                } else {
+                    var corpGr = resolveCorpGr(currentPane);
+                    var ymd = getFilterYmd(currentPane);
+                    var currentKey = corpGr + "_" + ymd + "_" + (data.fundCd || "");
+
+                    if (lastLoadedMasterKey === currentKey) return;
+                    lastLoadedMasterKey = currentKey;
+
+                    if (reportViewer) {
+                        reportViewer.loadPreview(data);
+                    }
+                }
+            }
+
+            /**
+             * 파워빌더 w_ja010q.srw (ole_rd::ue_retrieve) 조건부 파라미터 계산
+             */
+            function buildReportParams(data) {
+                var filterYmd = getFilterYmd(currentPane, 'YYYYMMDD'); // YYYYMMDD
+                var filterClean = (filterYmd || '').replace(/[-.]/g, '');
+                var haejiClean = (data.haejiYmd || '').replace(/[-.]/g, '');
+                var afGyulClean = (data.afGyulYmd || '').replace(/[-.]/g, '');
+
+                var ldt = '';
+                if (!haejiClean) {
+                    if (afGyulClean && afGyulClean < filterClean) {
+                        ldt = afGyulClean;
+                    } else {
+                        ldt = filterClean;
+                    }
+                } else {
+                    var afClean = (data.af || '').replace(/[-.]/g, '');
+                    if (afClean) {
+                        ldt = afClean;
+                    } else if (haejiClean) {
+                        var d = new Date(haejiClean.substring(0, 4) + '-' + haejiClean.substring(4, 6) + '-' + haejiClean.substring(6, 8));
+                        d.setDate(d.getDate() - 1);
+                        ldt = d.toISOString().slice(0, 10).replace(/[-.]/g, '');
+                    } else {
+                        ldt = filterClean;
+                    }
+                }
+
+                var ymdParam = ldt;
+                var afParam = (ldt.length === 8)
+                    ? (ldt.substring(0, 4) + '.' + ldt.substring(4, 6) + '.' + ldt.substring(6, 8))
+                    : ldt;
+
+                var bfParam = '';
+                if (data.bfStart) {
+                    var bfClean = data.bfStart.replace(/[-.]/g, '');
+                    if (bfClean.length === 8) {
+                        bfParam = bfClean.substring(0, 4) + '.' + bfClean.substring(4, 6) + '.' + bfClean.substring(6, 8);
+                    } else {
+                        bfParam = data.bfStart.replace(/-/g, '.');
+                    }
+                } else if (data.bfGyulYmd) {
+                    var bfGyulClean = data.bfGyulYmd.replace(/[-.]/g, '');
+                    var d2 = new Date(bfGyulClean.substring(0, 4) + '-' + bfGyulClean.substring(4, 6) + '-' + bfGyulClean.substring(6, 8));
+                    d2.setDate(d2.getDate() + 1);
+                    bfParam = d2.toISOString().slice(0, 10).replace(/-/g, '.');
+                }
+
+                return {
+                    fund_cd: data.fundCd || '',
+                    fund_nm: data.fundNm || '',
+                    ymd: ymdParam,
+                    bf: bfParam,
+                    af: afParam
+                };
+            }
+
+            function loadFunds() {
+                var corpGr = resolveCorpGr(currentPane);
+                var ymd = getFilterYmd(currentPane);
+
+                if (!corpGr) {
+                    if (typeof showToast === "function") showToast("회사그룹을 선택해주세요.", "warning");
+                    return;
+                }
+
+                var url = "/api/daily/ja010q/funds?corpGr=" + encodeURIComponent(corpGr) + "&ymd=" + encodeURIComponent(ymd);
+                fetch(url)
+                    .then(function (res) { return res.json(); })
+                    .then(function (data) {
+                        var list = data || [];
+                        lastLoadedMasterKey = null;
+                        if (grid) {
+                            grid.setData(list).then(function () {
+                                var rows = grid.getRows();
+                                // 규칙 15: 데이터 존재 시 행 선택 (데스크톱만 첫 행 자동 선택, 모바일은 자동 포커스 방지)
+                                if (rows && rows.length > 0) {
+                                    if (!isMobileView()) {
+                                        grid.deselectRow();
+                                        rows[0].select();
+                                        syncDetail(rows[0], rows[0].getData(), false);
+
+                                        // 가상 DOM 렌더링 완료 후 첫 번째 행 선택 및 포커스 하이라이트 확정 (규칙 15)
+                                        setTimeout(function () {
+                                            if (grid && !isMobileView()) {
+                                                var currentRows = grid.getRows();
+                                                if (currentRows && currentRows.length > 0) {
+                                                    var targetRow = currentRows[0];
+                                                    if (!targetRow.isSelected || !targetRow.isSelected()) {
+                                                        grid.deselectRow();
+                                                        targetRow.select();
+                                                    }
+                                                    var el = (typeof targetRow.getElement === 'function') ? targetRow.getElement() : null;
+                                                    if (el) {
+                                                        el.classList.add('tabulator-selected');
+                                                        if (!el.hasAttribute('tabindex')) {
+                                                            el.setAttribute('tabindex', '-1');
+                                                        }
+                                                        try {
+                                                            el.focus({ preventScroll: true });
+                                                        } catch (e) {}
+                                                    }
+                                                }
+                                            }
+                                        }, 60);
+                                    } else {
+                                        grid.deselectRow();
+                                        currentSelectedRowData = null;
+                                        lastLoadedMasterKey = null;
+                                    }
+                                } else {
+                                    var iframe = currentPane.querySelector('#report-frame');
+                                    if (iframe) iframe.src = "about:blank";
+                                    var titleEl = currentPane.querySelector('#preview-header-title');
+                                    if (titleEl) titleEl.innerHTML = '<i class="fa-solid fa-file-invoice" style="margin-right: 4px;"></i> 성과보수 상세내역';
+                                    var statusEl = currentPane.querySelector('#preview-status');
+                                    if (statusEl) statusEl.innerText = "조회 결과 없음";
+                                }
+                            });
+                        }
+                    })
+                    .catch(function (err) {
+                        console.error("성과보수 계좌 목록 조회 실패:", err);
+                        if (typeof showToast === "function") showToast("조회 중 오류가 발생했습니다.", "error");
+                    });
+            }
+
+            function startInit() {
+                if (isInitialized) return;
+                isInitialized = true;
+
+                initGrid();
+
+                // 화면 패널 분할 규격 (AamsSplitter 표준 연동)
+                if (window.AamsSplitter && typeof window.AamsSplitter.init === 'function') {
+                    AamsSplitter.init(currentPane);
+                }
+
+                // 개발지침 규칙 9: 상단 공통 툴바 표준 계약 함수 연결
+                currentPane.onRetrieve = currentPane.onSearch = function () {
+                    loadFunds();
+                };
+
+                // 상단 공통 [엑셀] 버튼 클릭 시 성과보수 리포트 Excel 다운로드
+                currentPane.onExcel = function () {
+                    if (reportViewer && currentSelectedRowData) {
+                        reportViewer.exportFormat('excel');
+                    } else if (grid && grid.getData().length > 0) {
+                        grid.download("xlsx", "성과보수_계좌목록.xlsx");
+                    } else if (typeof showToast === "function") {
+                        showToast("내보낼 계좌를 먼저 선택해주세요.", "warning");
+                    }
+                };
+
+                // 회사그룹 변경 시 기준일자 갱신 (규칙 19번: 자동 조회 금지, 기준일자 값 갱신만 수행)
+                currentPane.onCorpGrChange = function () {
+                    var newCorpGr = resolveCorpGr(currentPane);
+                    if (!newCorpGr) return;
+
+                    fetch("/api/daily/ja010q/workdate?corpGr=" + encodeURIComponent(newCorpGr))
+                        .then(function (res) { return res.json(); })
+                        .then(function (resData) {
+                            if (resData && resData.workDate) {
+                                var ymdInput = currentPane.querySelector('#filterYmd') || currentPane.querySelector('input[name="ymd"]');
+                                if (ymdInput) ymdInput.value = resData.workDate;
+                            }
+                        })
+                        .catch(function () {});
+                };
+
+                // 새로고침 시 초기화
+                currentPane.onRefresh = function () {
+                    var container = currentPane.querySelector('.ja010q-container');
+                    var initialYmd = container ? container.getAttribute('data-initial-ymd') : '';
+                    var ymdInput = currentPane.querySelector('#filterYmd') || currentPane.querySelector('input[name="ymd"]');
+                    if (ymdInput && initialYmd) {
+                        ymdInput.value = initialYmd;
+                    }
+
+                    var modal = currentPane.querySelector('#ja010qMobileModal');
+                    if (modal) modal.style.display = 'none';
+                    if (grid) grid.clearData();
+                    currentSelectedRowData = null;
+                    lastLoadedMasterKey = null;
+
+                    var frame = currentPane.querySelector('#report-frame');
+                    if (frame) frame.src = 'about:blank';
+                    var statusEl = currentPane.querySelector('#preview-status');
+                    if (statusEl) statusEl.textContent = '';
+                    var titleEl = currentPane.querySelector('#preview-header-title');
+                    if (titleEl) titleEl.innerHTML = '<i class="fa-solid fa-file-invoice" style="margin-right: 4px;"></i> 성과보수 상세내역';
+
+                    if (typeof showToast === "function") {
+                        showToast("화면이 초기화되었습니다.", "info");
+                    }
+                };
+
+                // 파워빌더 eb_direct_retrieve = true 규격: 화면 진입 시 자동 조회
+                setTimeout(function () {
+                    loadFunds();
+                }, 100);
+            }
+
+            if (document.readyState === "loading") {
+                document.addEventListener("DOMContentLoaded", startInit);
+            } else {
+                startInit();
+            }
+        })();
+    </script>
+</div>
+</html>
+

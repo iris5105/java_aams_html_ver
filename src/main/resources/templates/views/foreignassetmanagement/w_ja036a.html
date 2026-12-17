@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<!--
+    W_JA036A: 외화세금 현황 조회
+    DataWindow:
+      - dw_c: dc_ftymd (일자구간: fymd, tymd)
+      - dw_list: d_ja036a (SYT0TAX)
+      - eb_direct_retrieve = true, ib_managedata = false (조회 전용)
+-->
+<div class="view-container layout-single ja036a-container layout-mobile-stack-container" th:fragment="ja036aView">
+
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <div class="filter-bar">
+        <div class="filter-left">
+            <div th:replace="~{fragments/filter/dc_ftymd :: filter(label='일자구간')}"></div>
+        </div>
+    </div>
+
+    <section class="grid-section" aria-label="외화세금 현황 목록">
+        <div class="grid-table-wrapper">
+            <div id="gridJa036a" class="tabulator-aams-grid"></div>
+        </div>
+    </section>
+
+    <script th:inline="javascript">
+    (function () {
+        const script = document.currentScript;
+        const pane = script && (script.closest('.tab-pane') || script.closest('.view-container'));
+        if (!pane) return;
+
+        const api = '/api/foreignassetmanagement/ja036a';
+        const initialFymd = /*[[${fymd}]]*/ '';
+        const initialTymd = /*[[${tymd}]]*/ '';
+
+        let initialized = false;
+        let grid = null;
+        let gridBuilt = false;
+        let hasSucceededSearch = false;
+
+        const notify = (msg, level) => { if (window.showToast) window.showToast(msg, level); };
+        const corpGr = () => window.resolveCorpGr ? window.resolveCorpGr(pane) : '';
+        const fymdVal = () => (pane.querySelector('#filterFYmd')?.value || '').replace(/[^0-9]/g, '');
+        const tymdVal = () => (pane.querySelector('#filterTYmd')?.value || '').replace(/[^0-9]/g, '');
+
+        function setToolbarBtnEnabled(btn, enabled) {
+            if (!btn) return;
+            if (window.ButtonRole && typeof window.ButtonRole._setElementEnabled === 'function') {
+                window.ButtonRole._setElementEnabled(btn, enabled);
+            } else {
+                btn.disabled = !enabled;
+                btn.classList.toggle('disabled', !enabled);
+            }
+        }
+
+        function syncToolbarButtonState() {
+            if (window.ButtonRole && typeof window.ButtonRole.setSearchState === 'function') {
+                window.ButtonRole.setSearchState(pane, hasSucceededSearch);
+            }
+            // 파워빌더 w_ja036a.srw: ib_managedata = false (조회 전용 화면)
+            ['input', 'copy', 'delete', 'save'].forEach(btnId => {
+                const btn = pane.querySelector(`.toolbar-left [data-btn-id="${btnId}"], .toolbar-left .btn-${btnId}`);
+                setToolbarBtnEnabled(btn, false);
+            });
+        }
+
+        function formatNum(val, decimals) {
+            if (val === null || val === undefined || val === '') return '';
+            const num = Number(val);
+            if (!Number.isFinite(num)) return '';
+            return num.toLocaleString('ko-KR', {
+                minimumFractionDigits: decimals,
+                maximumFractionDigits: decimals
+            });
+        }
+
+        function numCol(field, title, width, decimals) {
+            return {
+                title: title,
+                field: field,
+                width: width,
+                hozAlign: 'right',
+                headerHozAlign: 'center',
+                formatter: cell => formatNum(cell.getValue(), decimals || 0)
+            };
+        }
+
+        function initGrid() {
+            const el = pane.querySelector('#gridJa036a');
+            if (!el || grid) return;
+
+            grid = new Tabulator(el, {
+                height: '100%',
+                layout: 'fitDataFill',
+                selectableRows: 1,
+                dataLoader: false,
+                columns: [
+                    {
+                        title: 'No.',
+                        headerSort: false,
+                        width: 45,
+                        hozAlign: 'center',
+                        headerHozAlign: 'center',
+                        formatter: function (cell) {
+                            const pos = cell.getRow().getPosition(true);
+                            return pos > 0 ? pos : '';
+                        }
+                    },
+                    { title: '처리일자', field: 'ymd', width: 95, hozAlign: 'center', headerHozAlign: 'center' },
+                    { title: '거래발생일', field: 'trYmd', width: 95, hozAlign: 'center', headerHozAlign: 'center' },
+                    { title: '거래코드', field: 'trCd', width: 75, hozAlign: 'center', headerHozAlign: 'center' },
+                    { title: '펀드번호', field: 'fundCd', width: 100, hozAlign: 'center', headerHozAlign: 'center', headerCssClass: 'col-hdr-green' },
+                    { title: '계좌명', field: 'fundNm', width: 190, hozAlign: 'left', headerHozAlign: 'center' },
+                    { title: '거래순번', field: 'trSeq', width: 80, hozAlign: 'center', headerHozAlign: 'center' },
+                    { title: '매매처', field: 'trCoCd', width: 95, hozAlign: 'center', headerHozAlign: 'center' },
+                    { title: '종목코드', field: 'jmCd', width: 120, hozAlign: 'center', headerHozAlign: 'center' },
+                    { title: '해외보관처', field: 'trustee', width: 135, hozAlign: 'center', headerHozAlign: 'center' },
+                    { title: '통화', field: 'currency', width: 65, hozAlign: 'center', headerHozAlign: 'center' },
+                    { title: '신청일자', field: 'requestYmd', width: 95, hozAlign: 'center', headerHozAlign: 'center' },
+                    numCol('requestAek', '신청금액', 120, 0),
+                    { title: '환급일자', field: 'returnYmd', width: 95, hozAlign: 'center', headerHozAlign: 'center' },
+                    numCol('returnAek', '환급금액', 120, 0),
+                    numCol('gwaAek', '과표액', 130, 0),
+                    numCol('wonGwaAek', '과표액<br>(원화,거래발생일환율)', 155, 0),
+                    numCol('taxAek', '현지납부세액', 130, 0),
+                    numCol('wonTaxAek', '현지납부세액<br>(원화,거래발생일환율)', 155, 0),
+                    numCol('grossUpRt', 'Gross Up<br>세율', 100, 0),
+                    numCol('grossUpTax', 'Gross Up<br>세액(원화)', 130, 0),
+                    numCol('grossUpAek', 'Gross Up<br>환급세액', 130, 0)
+                ]
+            });
+
+            grid.on('tableBuilt', function () {
+                gridBuilt = true;
+                loadData();
+            });
+        }
+
+        async function loadData() {
+            if (!grid || !gridBuilt) return;
+            const cGr = corpGr();
+            const fymd = fymdVal();
+            const tymd = tymdVal();
+            if (!cGr || !fymd || !tymd) {
+                notify('조회기간을 확인하세요.', 'warning');
+                return;
+            }
+
+            if (window.AamsLoading) window.AamsLoading.show('조회 중입니다...');
+            try {
+                const res = await fetch(`${api}/list?corpGr=${encodeURIComponent(cGr)}&fymd=${encodeURIComponent(fymd)}&tymd=${encodeURIComponent(tymd)}`);
+                if (!res.ok) throw new Error('조회 실패');
+                const data = await res.json();
+                await grid.replaceData(Array.isArray(data) ? data : []);
+                hasSucceededSearch = true;
+                syncToolbarButtonState();
+                const first = grid.getRows()[0];
+                if (first) first.select();
+            } catch (e) {
+                console.error(e);
+                notify('데이터 조회 중 오류가 발생했습니다.', 'error');
+            } finally {
+                if (window.AamsLoading) window.AamsLoading.hide();
+            }
+        }
+
+        function init() {
+            if (initialized) return;
+            initialized = true;
+
+            if (window.AamsCalendar && typeof window.AamsCalendar.autoInitRanges === 'function') {
+                window.AamsCalendar.autoInitRanges(pane);
+            }
+
+            syncToolbarButtonState();
+            initGrid();
+
+            pane.onSearch = loadData;
+            pane.onExcel = function () {
+                if (grid) {
+                    grid.download('xlsx', `외화세금현황_${fymdVal().replace(/-/g, '')}_${tymdVal().replace(/-/g, '')}.xlsx`, { sheetName: '외화세금현황' });
+                }
+            };
+            pane.onRefresh = function () {
+                if (grid) grid.clearData();
+                hasSucceededSearch = false;
+                syncToolbarButtonState();
+                notify('화면이 초기화되었습니다.', 'info');
+            };
+            pane.onCorpGrChange = function () {
+                loadData();
+            };
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
+    })();
+    </script>
+</div>
+</html>

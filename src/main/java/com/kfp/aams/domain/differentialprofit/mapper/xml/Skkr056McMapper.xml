@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.kfp.aams.domain.differentialprofit.mapper.Skkr056McMapper">
+
+    <!-- 1. 달력 강조일자 조회 (w_skkr056_mc.srw dw_c::ue_getdate) -->
+    <select id="selectHighlightDates" resultType="java.lang.String">
+        SELECT DISTINCT TO_CHAR(t1.YMD, 'YYYY-MM-DD')
+          FROM aams.SKM0AG_MC t1
+         WHERE t1.CORP_GR = #{corpGr}
+         ORDER BY 1 DESC
+    </select>
+
+    <!-- 2. 손익차등 회사 목록 조회 (d_skkr056_mc.srd) -->
+    <select id="selectList" resultType="com.kfp.aams.domain.differentialprofit.dto.Skkr056McDto">
+        SELECT DISTINCT t1.CORP_GR
+             , '펀드상세' AS fund
+          FROM aams.SJM0SM_MC t1
+         WHERE t1.CORP_GR IN (
+             SELECT ta.CORP_GR
+               FROM aams.SKM0AG_MC ta
+              WHERE ta.CORP_GR LIKE #{corpGr}
+                AND ta.YMD = TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')
+         )
+         ORDER BY t1.CORP_GR ASC
+    </select>
+
+    <!-- 3. 손익차등 펀드현황 팝업 목록 조회 (d_skkr056_popup.srd) -->
+    <select id="selectPopupList" resultType="com.kfp.aams.domain.differentialprofit.dto.Skkr056PopupDto">
+        SELECT t1.MC_CODE
+             , mc.FUND_NM AS mc_nm
+             , t1.FUND_CD
+             , fd.FUND_NM
+             , t1.ABOVE_GB
+             , t1.ABOVE_YN
+             , t1.OVER_PER
+             , t1.IIK_HANDO_PER
+          FROM aams.SJM0SM_MC t1
+          JOIN aams.SZM0FD mc
+            ON mc.CORP_GR = t1.CORP_GR
+           AND mc.FUND_CD = t1.MC_CODE
+          JOIN aams.SZM0FD fd
+            ON fd.CORP_GR = t1.CORP_GR
+           AND fd.FUND_CD = t1.FUND_CD
+         WHERE t1.CORP_GR || t1.FUND_CD IN (
+             SELECT ta.CORP_GR || ta.FUND_CD
+               FROM aams.SKM0AG_MC ta
+              WHERE ta.CORP_GR = #{corpGr}
+                AND ta.YMD = TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')
+         )
+         ORDER BY t1.CORP_GR ASC
+                , t1.MC_CODE ASC
+                , t1.ABOVE_YN ASC
+                , t1.FUND_CD ASC
+    </select>
+
+</mapper>

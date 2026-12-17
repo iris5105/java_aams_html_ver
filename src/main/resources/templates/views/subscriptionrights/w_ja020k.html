@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<div class="view-container layout-single ja020k-container layout-mobile-stack-container" th:fragment="ja020kView" data-pgm-id="W_JA020K" style="display: flex; flex-direction: column; height: 100%; width: 100%; overflow: hidden;">
+
+    <!-- 1. 상단 공통 툴바 (Row 1: 툴바 버튼 + 네비게이션 브레드크럼) -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- 2. 상단 필터바 (Row 2: dc_ymd_dddw 표준 공통 컴포넌트) -->
+    <div class="filter-bar">
+        <div class="filter-left">
+            <th:block th:replace="~{fragments/filter/dc_ymd_dddw :: filter(labelYmd='기준일자', labelDddw='자료구분')}"></th:block>
+        </div>
+        <div class="filter-actions" style="display: flex; align-items: center; gap: 6px;">
+            <!-- 빠른 조회/새로고침 보조 액션 등이 필요할 경우 배치 -->
+        </div>
+    </div>
+
+    <!-- 3. RD Report Preview Viewer Panel (공통 프래그먼트 연동) -->
+    <div class="report-container-panel">
+        <div th:replace="~{fragments/report/report_viewer :: reportViewerPane(reportTitle='일(종목)별 운용현황', defaultStatus='조회 대기 중')}"></div>
+    </div>
+    <script th:inline="javascript">
+        (function () {
+            var pane = document.currentScript.closest('.tab-pane') || document;
+            var initialYmd = /*[[${initialYmd}]]*/ '';
+            var serverCorpGr = /*[[${corpGr}]]*/ '';
+            var isInitialized = false;
+            var reportViewer = null;
+
+            // 회사그룹 및 조회일자는 common.js의 전역 헬퍼 함수(resolveCorpGr, getFilterYmd) 사용
+
+            function getFilterSeriesGb() {
+                var el = pane.querySelector('#filterDddw') || pane.querySelector('select[name="dddw"]');
+                if (el && el.value) return el.value;
+                return "1110";
+            }
+
+            function getFilterSeriesNm() {
+                var customLabel = pane.querySelector('.dddw-select-label');
+                if (customLabel && customLabel.textContent && customLabel.textContent.trim()) {
+                    return customLabel.textContent.trim();
+                }
+                var dddwSelect = pane.querySelector('#filterDddw') || pane.querySelector('select[name="dddw"]');
+                if (dddwSelect && dddwSelect.selectedIndex >= 0 && dddwSelect.options && dddwSelect.options[dddwSelect.selectedIndex]) {
+                    var txt = dddwSelect.options[dddwSelect.selectedIndex].textContent;
+                    if (txt && txt.trim()) return txt.trim();
+                }
+                var val = getFilterSeriesGb();
+                var map = { "1110": "고위험고수익", "1120": "채권형", "1130": "혼합/기타" };
+                return map[val] || "고위험고수익";
+            }
+
+            // 달력 컴포넌트 초기화 (common.js initFilterCalendar 공통 연동)
+            function initCalendar() {
+                initFilterCalendar(pane, initialYmd);
+            }
+
+            // DDDW 초기화: f_dddwctl 2칸(코드, 코드명) 분할 표출 및 선택 시 코드명만 표출 규격 적용 (common.js initFilterDddw 공통 연동)
+            function initDddw() {
+                initFilterDddw(pane, {
+                    dddwId: 'dddw',
+                    corpGr: resolveCorpGr(pane),
+                    seq: 3,
+                    nameTitle: '자료구분',
+                    defaultVal: '1110',
+                    defaultOptions: getDefaultOptions()
+                });
+            }
+
+            function getDefaultOptions() {
+                return [
+                    { code: "1110", name: "고위험고수익" },
+                    { code: "1120", name: "채권형" },
+                    { code: "1130", name: "혼합/기타" }
+                ];
+            }
+
+            function loadReport() {
+                if (!reportViewer || typeof reportViewer.load !== 'function') return;
+                var ymd = getFilterYmd(pane, 'YYYYMMDD');
+                var seriesGb = getFilterSeriesGb();
+                var seriesNm = getFilterSeriesNm();
+
+                if (!ymd) {
+                    if (typeof showToast === "function") {
+                        showToast("기준일자를 선택해 주세요.", "warning");
+                    } else {
+                        alert("기준일자를 선택해 주세요.");
+                    }
+                    return;
+                }
+
+                var displayYmd = getFilterYmd(pane);
+
+                reportViewer.load({ ymd: ymd, seriesGb: seriesGb }, "조회일자: " + displayYmd + " (" + seriesNm + ")");
+            }
+
+            function startInit() {
+                if (isInitialized) return;
+                isInitialized = true;
+
+                // 1. 달력 초기화
+                initCalendar();
+
+                // 2. DDDW 드롭다운 초기화
+                initDddw();
+
+                // 3. 리포트 뷰어 일체형 자동 바인딩 (공통 프래그먼트 연동)
+                var reportEngine = window.AamsReport;
+                reportViewer = (reportEngine && typeof reportEngine.bindViewer === 'function')
+                    ? reportEngine.bindViewer(pane, {
+                        buildPreviewUrl: function (data) {
+                            var corpGr = resolveCorpGr(pane);
+                            var ymd = getFilterYmd(pane, 'YYYYMMDD');
+                            var seriesGb = getFilterSeriesGb();
+                            var rawUrl = '/api/daily/ja020k/preview?corpGr=' + encodeURIComponent(corpGr) +
+                                '&ymd=' + encodeURIComponent(ymd) +
+                                '&seriesGb=' + encodeURIComponent(seriesGb) +
+                                '&t=' + new Date().getTime();
+                            return reportEngine.formatPreviewUrl(rawUrl, 120);
+                        },
+                        buildExportUrl: function (data, format) {
+                            var corpGr = resolveCorpGr(pane);
+                            var ymd = getFilterYmd(pane, 'YYYYMMDD');
+                            var seriesGb = getFilterSeriesGb();
+                            return '/api/daily/ja020k/export?corpGr=' + encodeURIComponent(corpGr) +
+                                '&ymd=' + encodeURIComponent(ymd) +
+                                '&seriesGb=' + encodeURIComponent(seriesGb) +
+                                '&format=' + encodeURIComponent(format || 'pdf') +
+                                '&t=' + new Date().getTime();
+                        },
+                        getTitle: function (data) {
+                            var seriesNm = getFilterSeriesNm();
+                            return '일(종목)별 운용현황 (' + seriesNm + ')';
+                        },
+                        getStatus: function (data) {
+                            return "조회일자: " + getFilterYmd(pane);
+                        },
+                        beforeAction: function(data, action) {
+                            var ymd = getFilterYmd(pane);
+                            if (!ymd) {
+                                if (typeof showToast === "function") showToast("기준일자를 선택해 주세요.", "warning");
+                                return false;
+                            }
+                            return true;
+                        }
+                    })
+                    : null;
+
+                // 4. 상단 툴바 표준 계약 (규칙 9)
+                pane.onSearch = function () {
+                    loadReport();
+                };
+                pane.onRetrieve = function () {
+                    loadReport();
+                };
+                pane.onExcel = function () {
+                    if (reportViewer && typeof reportViewer.exportReport === 'function') {
+                        reportViewer.exportReport('excel');
+                    }
+                };
+                pane.onCorpGrChange = function () {
+                    var corpGr = resolveCorpGr(pane);
+                    if (!corpGr) return;
+
+                    // 회사 변경 시 해당 회사의 기준일자를 API로 조회하여 달력 input 갱신 (규칙 4)
+                    fetch('/api/common/workdate?corpGr=' + encodeURIComponent(corpGr))
+                        .then(function (res) { return res.json(); })
+                        .then(function (data) {
+                            if (data && data.workDate) {
+                                initFilterCalendar(pane, data.workDate);
+                            }
+                            initDddw();
+                        })
+                        .catch(function (err) {
+                            console.warn('[w_ja020k] workdate fetch error:', err);
+                            initDddw();
+                        });
+                };
+                pane.onRefresh = function () {
+                    initFilterCalendar(pane, initialYmd);
+                    var dddwSelect = pane.querySelector('#filterDddw') || pane.querySelector('select[name="dddw"]');
+                    if (dddwSelect) {
+                        dddwSelect.value = "1110";
+                        var customWrapper = dddwSelect.nextElementSibling;
+                        if (customWrapper && customWrapper.classList.contains("dddw-select-custom")) {
+                            var matchItem = customWrapper.querySelector('.tabulator-edit-list-item[data-value="1110"]');
+                            var labelEl = customWrapper.querySelector(".dddw-select-label");
+                            if (matchItem && labelEl) {
+                                labelEl.textContent = matchItem.dataset.name || "고위험고수익";
+                                customWrapper.querySelectorAll(".tabulator-edit-list-item").forEach(function(it) {
+                                    it.classList.remove("active");
+                                });
+                                matchItem.classList.add("active");
+                            }
+                        }
+                    }
+                    var iframe = pane.querySelector('#report-frame');
+                    if (iframe) iframe.src = 'about:blank';
+                    var statusEl = pane.querySelector('#report-status');
+                    if (statusEl) statusEl.innerText = "조회 대기 중";
+                    if (typeof showToast === "function") {
+                        showToast("화면이 초기화되었습니다.", "info");
+                    }
+                };
+            }
+
+            if (document.readyState === "loading") {
+                document.addEventListener("DOMContentLoaded", startInit);
+            } else {
+                startInit();
+            }
+        })();
+    </script>
+</div>
+</html>

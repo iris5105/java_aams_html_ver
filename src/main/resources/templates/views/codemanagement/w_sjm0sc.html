@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<div class="view-container layout-split sjm0sc-container layout-mobile-stack-container" th:fragment="sjm0scView">
+
+    <!-- Row 1: Top Action Toolbar -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- Row 2: Filter Bar (자문(운용)사) -->
+    <div class="filter-bar">
+        <div class="filter-left">
+            <div class="filter-item">
+                <label for="filterDddw">자문(운용)사</label>
+                <select id="filterDddw" name="corpGr" class="filter-select" style="min-width: 190px;"></select>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Single Master Grid Section (wt_list / d_sjm0sc.srd) -->
+    <div class="layout-split-v split-body">
+        <div class="pane-top master-section" style="flex: 1 1 0%; max-height: none;">
+            <div class="pane-header">
+                <span><i class="fa-solid fa-layer-group"></i> ■ 상장(타사)집합투자증권 목록</span>
+            </div>
+            <div class="pane-body">
+                <div id="master-grid" class="tabulator-aams-grid" style="height: 100%;"></div>
+            </div>
+        </div>
+    </div>
+
+    <script th:inline="javascript">
+        (function() {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+            if (!pane) return;
+
+            const q = (sel) => pane.querySelector(sel);
+
+            let gridMaster = null;
+            let deletedList = [];
+            let isInitialized = false;
+
+            const dddwOptionsMap = {
+                corp_gr: [],
+                type_gb: [],
+                dist_calc: []
+            };
+
+            const HAEJI_GB_LIST = [
+                { value: "1", label: "생펀드" },
+                { value: "2", label: "해지펀드" }
+            ];
+
+            function extractDddwCode(it) {
+                if (!it) return "";
+                const v = it.code != null ? it.code : (it.SEBU_CD != null ? it.SEBU_CD : it.cd);
+                return v != null ? String(v).trim() : "";
+            }
+
+            function extractDddwName(it, fallbackCode) {
+                if (!it) return fallbackCode || "";
+                const v = it.name != null ? it.name : (it.SEBU_CD_NM != null ? it.SEBU_CD_NM : it.dscr);
+                return v != null ? String(v).trim() : (fallbackCode || "");
+            }
+
+            function getDddwLabel(key, code) {
+                if (code == null || code === "") return "";
+                const list = dddwOptionsMap[key] || [];
+                const strCode = String(code).trim();
+                const found = list.find(it => extractDddwCode(it) === strCode);
+                return found ? extractDddwName(found, strCode) : strCode;
+            }
+
+            function toEditorValues(key) {
+                return (dddwOptionsMap[key] || []).map(it => {
+                    const code = extractDddwCode(it);
+                    const name = extractDddwName(it, code);
+                    return { value: code, label: name, code: code, name: name };
+                });
+            }
+
+            function get2ColFormatter(codeTitle, nameTitle) {
+                if (typeof window.f_dddwctl === "function" && typeof window.f_dddwctl.get2ColItemFormatter === "function") {
+                    return window.f_dddwctl.get2ColItemFormatter(codeTitle, nameTitle);
+                }
+                return undefined;
+            }
+
+            function formatMoneyVal(val, decimals) {
+                if (val == null || val === "" || isNaN(val)) return "";
+                const opts = decimals != null
+                    ? { minimumFractionDigits: decimals, maximumFractionDigits: decimals }
+                    : { maximumFractionDigits: 0 };
+                return Number(val).toLocaleString("ko-KR", opts);
+            }
+
+            function formatDateDisplay(val) {
+                if (!val) return "";
+                const str = String(val).trim();
+                if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+                    return str.substring(0, 10).replace(/-/g, ".");
+                }
+                if (/^\d{8}$/.test(str)) {
+                    return str.substring(0, 4) + "." + str.substring(4, 6) + "." + str.substring(6, 8);
+                }
+                return str;
+            }
+
+            function getTargetCorpGr() {
+                const sel = q("#filterDddw");
+                if (sel && sel.value) return sel.value;
+                return typeof resolveCorpGr === "function" ? resolveCorpGr(pane) : "";
+            }
+
+            function ue_dddw_retrieve(corpGr) {
+                const targetCorpGr = corpGr || (typeof resolveCorpGr === "function" ? resolveCorpGr(pane) : "");
+                if (!targetCorpGr) return Promise.resolve();
+                if (typeof window.f_dddwctl !== "function" || typeof window.f_dddwctl.retrieveMultiple !== "function") {
+                    return Promise.resolve();
+                }
+
+                return window.f_dddwctl.retrieveMultiple({
+                    corp_gr: ["dddw | corp_gr", targetCorpGr, "", 1, "substrb(company_name,1,1) != '*'"],
+                    type_gb: ["type_gb", targetCorpGr, "", 1, ""],
+                    dist_calc: ["dist_calc", targetCorpGr, "", 1, ""]
+                }).then(results => {
+                    dddwOptionsMap.corp_gr = (results && results.corp_gr) || [];
+                    dddwOptionsMap.type_gb = (results && results.type_gb) || [];
+                    dddwOptionsMap.dist_calc = (results && results.dist_calc) || [];
+
+                    const selectEl = q("#filterDddw");
+                    if (selectEl) {
+                        const desired = selectEl.value || targetCorpGr;
+                        window.f_dddwctl(selectEl, "dddw | corp_gr", targetCorpGr, "", 1, "substrb(company_name,1,1) != '*'", {
+                            codeTitle: "코드",
+                            nameTitle: "자문(운용)사명",
+                            defaultVal: desired,
+                            preloadedData: dddwOptionsMap.corp_gr
+                        });
+                    }
+                    if (gridMaster) gridMaster.redraw(true);
+                }).catch(err => {
+                    console.error("[W_SJM0SC] ue_dddw_retrieve error:", err);
+                });
+            }
+
+            function handleTasaCdChange(row, tasaCd) {
+                const d = row.getData();
+                if (!d || d.tasaJmCd) return;
+                const corpGr = getTargetCorpGr();
+                if (!corpGr || !tasaCd || !String(tasaCd).trim()) return;
+
+                fetch(`/api/codemanagement/sjm0sc/next-code?corpGr=${encodeURIComponent(corpGr)}&tasaCd=${encodeURIComponent(String(tasaCd).trim())}`)
+                    .then(res => res.json())
+                    .then(meta => {
+                        if (!meta || !meta.tasaJmCd) return;
+                        row.update({
+                            seqNo: meta.seqNo,
+                            tasaJmCd: meta.tasaJmCd
+                        });
+                    })
+                    .catch(err => console.error("[W_SJM0SC] next-code error:", err));
+            }
+
+            function initMasterGrid() {
+                const container = q("#master-grid");
+                if (!container) return;
+
+                gridMaster = new Tabulator(container, {
+                    layout: "fitDataFill",
+                    height: "100%",
+                    selectableRows: 1,
+                    editTriggerEvent: "click",
+                    placeholder: "<span>조회 버튼을 눌러 종목 목록을 조회하세요.</span>",
+                    columnDefaults: { vertAlign: "middle", headerSortTristate: true },
+                    rowFormatter: function(row) {
+                        const data = row.getData();
+                        if (data && data.isNew === true) {
+                            row.getElement().classList.add("aams-new-row");
+                        } else {
+                            row.getElement().classList.remove("aams-new-row");
+                        }
+                    },
+                    columns: [
+                        { title: "No.", headerSort: false, formatter: "rownum", hozAlign: "center", width: 50, resizable: false, frozen: true },
+                        {
+                            title: "해지여부",
+                            field: "haejiGb",
+                            hozAlign: "center",
+                            width: 85,
+                            frozen: true,
+                            formatter: cell => {
+                                const f = HAEJI_GB_LIST.find(x => x.value === cell.getValue());
+                                return f ? f.label : (cell.getValue() || "");
+                            },
+                            editor: "list",
+                            editorParams: {
+                                values: HAEJI_GB_LIST,
+                                autocomplete: false,
+                                listOnEmpty: true,
+                                itemFormatter: (window.f_dddwctl && window.f_dddwctl.get1ColItemFormatter)
+                                    ? window.f_dddwctl.get1ColItemFormatter("해지여부")
+                                    : undefined
+                            },
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "타사코드",
+                            field: "tasaCd",
+                            hozAlign: "center",
+                            width: 90,
+                            editor: "input",
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        { title: "타사명", field: "xxTasaCd", hozAlign: "left", width: 150 },
+                        {
+                            title: "타사집합<br>투자증권코드",
+                            field: "tasaJmCd",
+                            hozAlign: "center",
+                            width: 120,
+                            editor: "input",
+                            cellClick: window.aamsCellEdit,
+                            editable: cell => Boolean(cell.getRow().getData().isNew)
+                        },
+                        {
+                            title: "타사집합투자증권명",
+                            field: "fundNm",
+                            hozAlign: "left",
+                            width: 280,
+                            editor: "input",
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "펀드유형",
+                            field: "typeGb",
+                            hozAlign: "left",
+                            width: 120,
+                            formatter: cell => getDddwLabel("type_gb", cell.getValue()),
+                            editor: "list",
+                            editorParams: {
+                                valuesLookup: () => toEditorValues("type_gb"),
+                                autocomplete: false,
+                                listOnEmpty: true,
+                                itemFormatter: get2ColFormatter("코드", "펀드유형명")
+                            },
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "이익분배금<br>계산식",
+                            field: "distCalc",
+                            hozAlign: "center",
+                            width: 105,
+                            formatter: cell => getDddwLabel("dist_calc", cell.getValue()),
+                            editor: "list",
+                            editorParams: {
+                                valuesLookup: () => toEditorValues("dist_calc"),
+                                autocomplete: false,
+                                listOnEmpty: true,
+                                itemFormatter: get2ColFormatter("코드", "계산식명")
+                            },
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "최초설정일",
+                            field: "seoljYmd",
+                            hozAlign: "center",
+                            width: 100,
+                            formatter: cell => formatDateDisplay(cell.getValue()),
+                            editor: window.aamsDateEditor,
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "신탁<br>기간",
+                            field: "sintakGigan",
+                            hozAlign: "center",
+                            width: 65,
+                            editor: "number",
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "거래단위",
+                            field: "transUnit",
+                            hozAlign: "right",
+                            width: 90,
+                            formatter: cell => formatMoneyVal(cell.getValue()),
+                            editor: "number",
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "최초설정<br>기준가",
+                            field: "fstGijunGa",
+                            hozAlign: "right",
+                            width: 95,
+                            formatter: cell => formatMoneyVal(cell.getValue(), 2),
+                            editor: "number",
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "순번",
+                            field: "seqNo",
+                            hozAlign: "center",
+                            width: 60,
+                            editor: "number",
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "타사펀드코드",
+                            field: "tasaFundCd",
+                            hozAlign: "center",
+                            width: 120,
+                            editor: "input",
+                            cellClick: window.aamsCellEdit,
+                            editable: true
+                        },
+                        {
+                            title: "순자산<br>제외",
+                            field: "navTargetYn",
+                            hozAlign: "center",
+                            width: 70,
+                            formatter: function(cell) {
+                                const checked = cell.getValue() === "N";
+                                return `<input type="checkbox" ${checked ? "checked" : ""} style="cursor:pointer;" />`;
+                            },
+                            cellClick: function(e, cell) {
+                                const row = cell.getRow();
+                                const d = row.getData();
+                                const nextVal = (d.navTargetYn === "N") ? "Y" : "N";
+                                row.update({
+                                    navTargetYn: nextVal,
+                                    isUpdated: d.isNew ? false : true,
+                                    rowStatus: d.isNew ? "C" : "U"
+                                });
+                            }
+                        }
+                    ]
+                });
+
+                gridMaster.on("rowClick", function(e, row) {
+                    gridMaster.deselectRow();
+                    row.select();
+                });
+
+                gridMaster.on("cellEdited", function(cell) {
+                    const field = cell.getField();
+                    const row = cell.getRow();
+                    const d = row.getData();
+                    if (!d) return;
+
+                    if (!d.isNew) {
+                        row.update({ isUpdated: true, rowStatus: "U" });
+                    }
+
+                    if (field === "tasaCd") {
+                        handleTasaCdChange(row, cell.getValue());
+                        return;
+                    }
+
+                    if (field === "tasaFundCd") {
+                        const val = String(cell.getValue() || "").trim();
+                        if (!val) return;
+                        const rows = gridMaster.getRows();
+                        for (let i = 0; i < rows.length; i++) {
+                            const other = rows[i];
+                            if (other === row) continue;
+                            const od = other.getData();
+                            if (od && String(od.tasaFundCd || "").trim() === val) {
+                                gridMaster.deselectRow();
+                                other.select();
+                                if (typeof showToast === "function") {
+                                    showToast(`${i + 1}행에 동일한 타사펀드코드가 존재합니다.`, "warning");
+                                }
+                                row.update({ tasaFundCd: "" });
+                                break;
+                            }
+                        }
+                    }
+                });
+            }
+
+            function loadData() {
+                const corpGr = getTargetCorpGr();
+                if (!corpGr) {
+                    if (typeof showToast === "function") showToast("자문(운용)사 정보가 누락되었습니다.", "warning");
+                    return;
+                }
+
+                deletedList = [];
+                fetch(`/api/codemanagement/sjm0sc/list?corpGr=${encodeURIComponent(corpGr)}`)
+                    .then(res => {
+                        if (!res.ok) throw new Error("조회 실패");
+                        return res.json();
+                    })
+                    .then(data => {
+                        if (gridMaster) {
+                            gridMaster.setData(Array.isArray(data) ? data : []);
+                        }
+                        if (typeof window.ButtonRole !== "undefined" && typeof window.ButtonRole.setSearchState === "function") {
+                            window.ButtonRole.setSearchState(pane, true);
+                        }
+                    })
+                    .catch(err => {
+                        console.error("[W_SJM0SC] loadData error:", err);
+                        if (typeof showToast === "function") showToast("조회 중 오류가 발생했습니다.", "error");
+                    });
+            }
+
+            function handleInput() {
+                if (!gridMaster) return;
+                const corpGr = getTargetCorpGr();
+                gridMaster.addRow({
+                    corpGr: corpGr,
+                    typeGb: "3",
+                    distCalc: "1",
+                    haejiGb: "1",
+                    sintakGigan: 12,
+                    transUnit: 1000,
+                    fstGijunGa: 1000,
+                    navTargetYn: "Y",
+                    isNew: true,
+                    rowStatus: "C"
+                }, true);
+            }
+
+            function handleCopy() {
+                if (!gridMaster) return;
+                const selected = gridMaster.getSelectedRows();
+                if (!selected || selected.length === 0) {
+                    if (typeof showToast === "function") showToast("복사할 행을 선택하세요.", "warning");
+                    return;
+                }
+                const src = Object.assign({}, selected[0].getData(), {
+                    tasaJmCd: "",
+                    seqNo: null,
+                    isNew: true,
+                    isUpdated: false,
+                    isDeleted: false,
+                    rowStatus: "C"
+                });
+                gridMaster.addRow(src, true);
+            }
+
+            function handleDelete() {
+                if (!gridMaster) return;
+                const selected = gridMaster.getSelectedRows();
+                if (!selected || selected.length === 0) {
+                    if (typeof showToast === "function") showToast("삭제할 행을 선택하세요.", "warning");
+                    return;
+                }
+                selected.forEach(row => {
+                    const d = row.getData();
+                    if (d && !d.isNew) {
+                        deletedList.push(Object.assign({}, d, { isDeleted: true, rowStatus: "D" }));
+                    }
+                    row.delete();
+                });
+            }
+
+            function handleSave() {
+                const corpGr = getTargetCorpGr();
+                if (!corpGr) {
+                    if (typeof showToast === "function") showToast("자문(운용)사 정보가 누락되었습니다.", "warning");
+                    return;
+                }
+
+                const rows = gridMaster ? gridMaster.getData() : [];
+                const changed = rows.filter(r => r && (r.isNew || r.isUpdated || r.rowStatus === "C" || r.rowStatus === "U"));
+                const all = [...deletedList, ...changed];
+
+                if (all.length === 0) {
+                    if (typeof showToast === "function") showToast("변경된 내역이 없습니다.", "info");
+                    return;
+                }
+
+                fetch(`/api/codemanagement/sjm0sc/save?corpGr=${encodeURIComponent(corpGr)}`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(all)
+                })
+                    .then(res => res.json())
+                    .then(resData => {
+                        if (resData && resData.success) {
+                            if (typeof showToast === "function") showToast(resData.message || "저장이 완료되었습니다.", "success");
+                            loadData();
+                        } else {
+                            if (typeof showToast === "function") showToast("저장 실패: " + (resData ? resData.message : "오류"), "warning");
+                        }
+                    })
+                    .catch(err => {
+                        console.error("[W_SJM0SC] save error:", err);
+                        if (typeof showToast === "function") showToast("저장 중 오류가 발생했습니다.", "error");
+                    });
+            }
+
+            function initEvents() {
+                pane.onSearch = loadData;
+                pane.onRetrieve = loadData;
+                pane.onInput = handleInput;
+                pane.onCopy = handleCopy;
+                pane.onDelete = handleDelete;
+                pane.onSave = handleSave;
+                pane.onExcel = function() {
+                    if (gridMaster) {
+                        gridMaster.download("xlsx", "상장타사집합투자증권_종목관리.xlsx", { sheetName: "종목목록" });
+                    }
+                };
+                pane.onCorpGrChange = function(newCorpGr) {
+                    ue_dddw_retrieve(newCorpGr).then(() => loadData());
+                };
+                pane.onRefresh = function() {
+                    if (gridMaster) gridMaster.clearData();
+                    deletedList = [];
+                    if (typeof window.ButtonRole !== "undefined" && typeof window.ButtonRole.setSearchState === "function") {
+                        window.ButtonRole.setSearchState(pane, false);
+                    }
+                };
+
+                const filterDddw = q("#filterDddw");
+                if (filterDddw) {
+                    filterDddw.addEventListener("change", () => loadData());
+                }
+            }
+
+            function startInit() {
+                if (isInitialized) return;
+                isInitialized = true;
+
+                initMasterGrid();
+                initEvents();
+
+                ue_dddw_retrieve();
+            }
+
+            document.addEventListener("DOMContentLoaded", startInit);
+            if (document.readyState === "complete" || document.readyState === "interactive") {
+                setTimeout(startInit, 50);
+            }
+        })();
+    </script>
+</div>
+</html>

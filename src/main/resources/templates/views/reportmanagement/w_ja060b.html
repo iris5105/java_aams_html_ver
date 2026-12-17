@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<!--
+    W_JA060B: 운용보고서 생성 (wt_list)
+    PowerBuilder 원본:
+      - w_ja060b.srw (eb_direct_retrieve = true)
+      - dw_c: dc_dddw_ym (보고서생성년월 + 증권사)
+      - dw_info: d_ja060b1.srd + cb_1 (일괄생성/계좌재생성/점검재생성)
+      - dw_list: d_ja060b2.srd (계좌별 생성 현황 및 SR_JA060B 호출)
+-->
+<div class="view-container layout-single ja060b-container layout-mobile-stack-container"
+     th:fragment="ja060bView"
+     data-pgm-id="W_JA060B"
+     th:data-initial-ym="${ym}"
+     th:data-work-date="${workDate}"
+     th:data-corp-gr="${corpGr}">
+
+    <style>
+        .ja060b-container .ja060b-range-info {
+            font-size: 12px;
+            font-weight: 600;
+            color: #1e40af;
+            margin-left: 8px;
+        }
+        .ja060b-container .ja060b-info-panel {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 8px 14px;
+            margin: 6px 12px 0;
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            flex-shrink: 0;
+        }
+        .ja060b-container .ja060b-create-btn {
+            min-width: 112px;
+            height: 36px;
+            font-size: 13px;
+            font-weight: 700;
+            padding: 0 16px;
+            background: #2563eb;
+            color: #ffffff;
+            border: 1px solid #1d4ed8;
+            border-radius: 4px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+        .ja060b-container .ja060b-create-btn:disabled {
+            background: #94a3b8;
+            border-color: #94a3b8;
+            cursor: not-allowed;
+            opacity: 0.75;
+        }
+        .ja060b-container .ja060b-status-lines {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            font-size: 12px;
+            line-height: 1.4;
+        }
+        .ja060b-container .ja060b-status-top {
+            font-weight: 600;
+            color: #0f172a;
+        }
+        .ja060b-container .ja060b-status-desc {
+            color: #15803d;
+            font-size: 11.5px;
+        }
+        .ja060b-container .ja060b-grid-section {
+            flex: 1 1 auto;
+            min-height: 0;
+            padding: 8px 12px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .ja060b-container .ja060b-grid-wrapper {
+            flex: 1 1 auto;
+            height: 100%;
+            width: 100%;
+            overflow: hidden;
+        }
+        .ja060b-container .tabulator-col.col-red-header .tabulator-col-title { color: #dc2626 !important; }
+        .ja060b-container .tabulator-col.col-blue-header .tabulator-col-title { color: #2563eb !important; }
+        .ja060b-container .tabulator-col.col-navy-header .tabulator-col-title { color: #1e3a8a !important; }
+        @media (max-width: 876px) {
+            .ja060b-container .ja060b-info-panel {
+                flex-direction: column;
+                align-items: stretch;
+                margin: 4px 6px 0;
+                padding: 8px 10px;
+                gap: 8px;
+            }
+            .ja060b-container .ja060b-grid-section {
+                padding: 6px !important;
+            }
+        }
+    </style>
+
+    <!-- 1. 상단 공통 툴바 -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- 2. 상단 필터바 (dc_dddw_ym: 보고서생성년월 + 증권사) -->
+    <div class="filter-bar">
+        <div class="filter-left">
+            <div th:replace="~{fragments/filter/dc_dddw_ym :: filter(labelYm='보고서생성년월', labelDddw='증권사')}"></div>
+            <span id="ja060bRangeInfo" class="ja060b-range-info"></span>
+        </div>
+    </div>
+
+    <!-- 3. 생성 버튼 및 진행 상태 안내 (d_ja060b1 + cb_1) -->
+    <div class="ja060b-info-panel">
+        <button type="button" id="btnJa060bCreate" class="ja060b-create-btn">
+            <i class="fa-solid fa-play"></i> <span>일괄생성</span>
+        </button>
+        <div class="ja060b-status-lines">
+            <div id="ja060bStatusText" class="ja060b-status-top">작업완료건수 : 0 건</div>
+            <div class="ja060b-status-desc">
+                ( 일괄생성 ) : 기준월 신규로 운용보고서 생성 시 &nbsp;|&nbsp;
+                (계좌재생성) : 선택된 계좌 보고서 재생성 처리, &nbsp;
+                (점검재생성) : 원본, 순자산 변경된 계좌만 보고서 재생성
+            </div>
+        </div>
+    </div>
+
+    <!-- 4. 메인 그리드 (d_ja060b2) -->
+    <div class="grid-section ja060b-grid-section">
+        <div class="grid-table-wrapper grid-table-wrapper--frame-owner aams-grid-card ja060b-grid-wrapper">
+            <div id="ja060b-grid" class="tabulator-aams-grid"></div>
+        </div>
+    </div>
+
+    <script th:inline="javascript">
+        (function () {
+            const currentScript = document.currentScript;
+            const pane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+            if (!pane) return;
+
+            const initialYm = /*[[${ym}]]*/ '';
+            const workDate = /*[[${workDate}]]*/ '';
+            const serverCorpGr = /*[[${corpGr}]]*/ '';
+            const apiBase = '/api/reportmanagement/ja060b';
+
+            const btnCreate = pane.querySelector('#btnJa060bCreate');
+            const rangeInfoEl = pane.querySelector('#ja060bRangeInfo');
+            const statusTextEl = pane.querySelector('#ja060bStatusText');
+            const mgSelect = pane.querySelector('#filterDddw');
+            const ymInput = pane.querySelector('#filterYm');
+
+            let grid = null;
+            let isInitialized = false;
+            let canCreate = true;
+            let mgMap = {};
+
+            const fetchJson = (url, options) => (typeof window.safeFetchJson === 'function')
+                ? window.safeFetchJson(url, options)
+                : fetch(url, options).then(r => r.json());
+
+            function getCorpGr() {
+                return (typeof window.resolveCorpGr === 'function' ? window.resolveCorpGr(pane) : '') || serverCorpGr;
+            }
+
+            function getYm() {
+                const raw = (ymInput && ymInput.value) ? ymInput.value : initialYm;
+                return String(raw || '').replace(/\./g, '-').trim();
+            }
+
+            function setCreateButtonLabel(label) {
+                if (!btnCreate) return;
+                const span = btnCreate.querySelector('span');
+                if (span) span.textContent = label;
+            }
+
+            function getCreateButtonLabel() {
+                if (!btnCreate) return '일괄생성';
+                const span = btnCreate.querySelector('span');
+                return span ? span.textContent.trim() : '일괄생성';
+            }
+
+            function getNowTimestamp() {
+                const d = new Date();
+                const mm = String(d.getMonth() + 1).padStart(2, '0');
+                const dd = String(d.getDate()).padStart(2, '0');
+                const hh = String(d.getHours()).padStart(2, '0');
+                const mi = String(d.getMinutes()).padStart(2, '0');
+                const ss = String(d.getSeconds()).padStart(2, '0');
+                return `${mm}.${dd} ${hh}:${mi}:${ss}`;
+            }
+
+            function loadDropdowns() {
+                if (typeof window.f_dddwctl !== 'function') return Promise.resolve();
+                const cg = getCorpGr() || '';
+                const filterCond = "tr_co_cd in (select mg_cd from szm0ia where corp_gr='" + cg + "')";
+                const p1 = mgSelect
+                    ? window.f_dddwctl(mgSelect, 'dddw', cg, '%,전체,', 2, filterCond, {
+                        defaultVal: '%',
+                        codeTitle: '코드',
+                        nameTitle: '증권사'
+                    }).catch(function () {})
+                    : Promise.resolve();
+
+                const p2 = window.f_dddwctl('tr_co_cd', cg, '', 1, '').then(function (list) {
+                    mgMap = {};
+                    (Array.isArray(list) ? list : []).forEach(function (item) {
+                        const code = String(item.code != null ? item.code : (item.cd != null ? item.cd : '')).trim();
+                        const name = String(item.name != null ? item.name : (item.dscr != null ? item.dscr : code)).trim();
+                        if (code) mgMap[code] = name;
+                    });
+                    if (grid) grid.redraw(true);
+                }).catch(function () {});
+
+                return Promise.all([p1, p2]);
+            }
+
+            function toggleAllCheckboxes() {
+                if (!grid || !canCreate) return;
+                const rows = grid.getRows();
+                if (rows.length === 0) return;
+
+                const hasChecked = rows.some(r => String((r.getData() || {}).chk || '0') === '1');
+                if (!hasChecked) {
+                    let allCreated = true;
+                    rows.forEach(r => {
+                        const d = r.getData() || {};
+                        r.update({ chk: '1' });
+                        if (!d.createDt) allCreated = false;
+                    });
+                    setCreateButtonLabel(allCreated ? '점검재생성' : '일괄생성');
+                } else {
+                    rows.forEach(r => r.update({ chk: '0' }));
+                }
+            }
+
+            function initGrid() {
+                const el = pane.querySelector('#ja060b-grid');
+                if (!el) return;
+
+                grid = new Tabulator(el, {
+                    layout: "fitDataFill",
+                    height: "100%",
+                    placeholder: "조회된 데이터가 없습니다.",
+                    selectableRows: 1,
+                    columnDefaults: { vertAlign: "middle" },
+                    columns: [
+                        { title: "No.", headerSort: false, formatter: "rownum", hozAlign: "center", width: 45, resizable: false, widthGrow: 0 },
+                        {
+                            title: "생성",
+                            field: "chk",
+                            width: 55,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            headerSort: false,
+                            headerClick: function () {
+                                toggleAllCheckboxes();
+                            },
+                            formatter: function (cell) {
+                                const checked = String(cell.getValue() || '0') === '1' ? ' checked' : '';
+                                const dis = canCreate ? '' : ' disabled';
+                                return `<input type="checkbox" class="ja060b-row-chk"${checked}${dis} style="cursor: pointer;" />`;
+                            },
+                            cellClick: function (e, cell) {
+                                e.stopPropagation();
+                                if (!canCreate) return;
+                                const d = cell.getRow().getData() || {};
+                                const next = String(d.chk || '0') === '1' ? '0' : '1';
+                                cell.getRow().update({ chk: next });
+                                setCreateButtonLabel('계좌재생성');
+                            }
+                        },
+                        {
+                            title: "증권사",
+                            field: "jaMgCd",
+                            width: 115,
+                            hozAlign: "left",
+                            headerHozAlign: "center",
+                            formatter: function (cell) {
+                                const cur = String(cell.getValue() || '').trim();
+                                if (!cur) return '';
+                                const row = cell.getRow();
+                                const prevRow = row ? row.getPrevRow() : null;
+                                if (prevRow) {
+                                    const prevData = prevRow.getData();
+                                    const prevVal = String((prevData && prevData.jaMgCd) || '').trim();
+                                    if (prevVal === cur) return '';
+                                }
+                                return mgMap[cur] || cur;
+                            }
+                        },
+                        { title: "관리번호", field: "fundCd", width: 95, hozAlign: "center", headerHozAlign: "center" },
+                        { title: "계좌명", field: "fundNm", minWidth: 180, widthGrow: 2, hozAlign: "left", headerHozAlign: "center" },
+                        { title: "최초설정일", field: "fstSeoljYmd", width: 95, hozAlign: "center", headerHozAlign: "center" },
+                        {
+                            title: "계약종료일",
+                            field: "haejiYmd",
+                            width: 95,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            cssClass: "col-red-header",
+                            formatter: function (cell) {
+                                const val = cell.getValue() || '';
+                                return val ? `<span class="cell-text-red">${window.escapeHtml ? window.escapeHtml(val) : val}</span>` : '';
+                            }
+                        },
+                        { title: "신탁\n기간", field: "sintakGigan", width: 65, hozAlign: "center", headerHozAlign: "center" },
+                        { title: "전결산일", field: "bfGyulYmd", width: 95, hozAlign: "center", headerHozAlign: "center" },
+                        { title: "다음결산일", field: "afGyulYmd", width: 95, hozAlign: "center", headerHozAlign: "center" },
+                        {
+                            title: "생성일시",
+                            field: "createDt",
+                            width: 115,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            cssClass: "col-blue-header",
+                            formatter: function (cell) {
+                                const val = cell.getValue() || '';
+                                return val ? `<span class="cell-text-blue">${window.escapeHtml ? window.escapeHtml(val) : val}</span>` : '';
+                            }
+                        },
+                        {
+                            title: "재생성\n일시",
+                            field: "reCreateDt",
+                            width: 115,
+                            hozAlign: "center",
+                            headerHozAlign: "center",
+                            cssClass: "col-navy-header"
+                        },
+                        {
+                            title: "재생성사유",
+                            field: "reCreateBigo",
+                            minWidth: 200,
+                            widthGrow: 2,
+                            hozAlign: "left",
+                            headerHozAlign: "center",
+                            cssClass: "col-navy-header"
+                        }
+                    ]
+                });
+            }
+
+            function loadData() {
+                const ym = getYm();
+                if (!ym) {
+                    if (typeof window.showToast === 'function') window.showToast('보고서생성년월을 선택하세요.', 'warning');
+                    return;
+                }
+                const mgCd = (mgSelect && mgSelect.value) ? mgSelect.value : '%';
+
+                fetchJson(`${apiBase}/list?corpGr=${encodeURIComponent(getCorpGr())}&ym=${encodeURIComponent(ym)}&mgCd=${encodeURIComponent(mgCd)}`)
+                    .then(function (data) {
+                        if (!data) {
+                            if (typeof window.showToast === 'function') window.showToast('조회 중 오류가 발생했습니다.', 'error');
+                            return;
+                        }
+                        if (rangeInfoEl) rangeInfoEl.textContent = data.infoText || '';
+                        canCreate = (data.canCreate !== false);
+                        if (btnCreate) btnCreate.disabled = !canCreate;
+
+                        const list = Array.isArray(data.list) ? data.list : [];
+                        const okCnt = list.filter(item => item && item.createDt).length;
+                        const errCnt = list.length - okCnt;
+
+                        if (list.length === okCnt) {
+                            setCreateButtonLabel('계좌재생성');
+                            if (statusTextEl) statusTextEl.textContent = `생성완료건수 : ${list.length} 건`;
+                        } else {
+                            setCreateButtonLabel('일괄생성');
+                            if (statusTextEl) statusTextEl.textContent = `조회건수 : ${list.length} 건  /  생성완료 : ${okCnt} 건  /  생성대기 : ${errCnt} 건`;
+                        }
+
+                        if (window.ButtonRole && typeof window.ButtonRole.setSearchState === 'function') {
+                            window.ButtonRole.setSearchState(pane, true);
+                        }
+                        if (grid) {
+                            grid.setData(list);
+                        }
+                    });
+            }
+
+            function runGenerate() {
+                if (!grid || !canCreate) return;
+                const rows = grid.getRows();
+                const targetRows = rows.filter(r => String((r.getData() || {}).chk || '0') === '1');
+                if (targetRows.length === 0) {
+                    if (typeof window.showToast === 'function') window.showToast('선택계좌가 없습니다.', 'warning');
+                    return;
+                }
+
+                const label = getCreateButtonLabel();
+                let mode = 'all';
+                if (label === '계좌재생성') mode = 'force';
+                else if (label === '점검재생성') mode = 'check';
+
+                const fundCds = targetRows.map(r => (r.getData() || {}).fundCd).filter(Boolean);
+                if (btnCreate) btnCreate.disabled = true;
+
+                fetchJson(`${apiBase}/generate?corpGr=${encodeURIComponent(getCorpGr())}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        ym: getYm(),
+                        mode: mode,
+                        fundCds: fundCds
+                    })
+                }).then(function (res) {
+                    if (!res || !res.success) {
+                        if (typeof window.showToast === 'function') window.showToast((res && res.error) || '생성에 실패했습니다.', 'error');
+                        return;
+                    }
+                    const nowStr = getNowTimestamp();
+                    const resMap = {};
+                    (Array.isArray(res.results) ? res.results : []).forEach(it => {
+                        if (it && it.fundCd) resMap[it.fundCd] = it;
+                    });
+
+                    targetRows.forEach(r => {
+                        const d = r.getData() || {};
+                        const item = resMap[d.fundCd];
+                        if (!item) return;
+                        const updates = { reCreateBigo: item.msg || '' };
+                        if (!item.noUpdate) {
+                            if (!d.createDt) updates.createDt = nowStr;
+                            else updates.reCreateDt = nowStr;
+                        }
+                        r.update(updates);
+                    });
+
+                    if (typeof window.showToast === 'function') window.showToast(res.message || '운용보고서 생성을 완료 했습니다.', 'success');
+                }).finally(function () {
+                    if (btnCreate) btnCreate.disabled = !canCreate;
+                });
+            }
+
+            function startInit() {
+                if (isInitialized) return;
+                isInitialized = true;
+
+                const initYmVal = (initialYm || (workDate ? workDate.substring(0, 7) : '')).replace(/-/g, '.');
+                if (typeof window.initFilterCalendar === 'function') {
+                    window.initFilterCalendar(pane, {
+                        mode: 'month',
+                        inputId: 'filterYm',
+                        initialYm: initYmVal
+                    });
+                }
+                if (ymInput && initYmVal) {
+                    ymInput.value = initYmVal;
+                }
+
+                initGrid();
+                loadDropdowns();
+
+                if (btnCreate) btnCreate.addEventListener('click', runGenerate);
+
+                pane.onRetrieve = pane.onSearch = loadData;
+                pane.onExcel = function () {
+                    if (grid) {
+                        grid.download("xlsx", "운용보고서생성현황.xlsx", { sheetName: "운용보고서생성" });
+                    }
+                };
+                pane.onClear = pane.onRefresh = function () {
+                    if (grid) grid.clearData();
+                    if (ymInput && initialYm) ymInput.value = initialYm.replace(/-/g, '.');
+                    if (mgSelect) mgSelect.value = '%';
+                    if (rangeInfoEl) rangeInfoEl.textContent = '';
+                    if (statusTextEl) statusTextEl.textContent = '작업완료건수 : 0 건';
+                    if (window.ButtonRole && typeof window.ButtonRole.setSearchState === 'function') {
+                        window.ButtonRole.setSearchState(pane, false);
+                    }
+                    if (typeof window.showToast === 'function') window.showToast('화면이 초기화되었습니다.', 'info');
+                };
+
+                // PB eb_direct_retrieve = true
+                setTimeout(function () {
+                    loadData();
+                }, 150);
+            }
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', startInit);
+            } else {
+                startInit();
+            }
+        })();
+    </script>
+</div>
+</html>

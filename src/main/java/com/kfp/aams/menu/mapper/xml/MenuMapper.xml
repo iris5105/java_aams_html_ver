@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.kfp.aams.menu.mapper.MenuMapper">
+
+    <!-- 1. Header Top Menu List -->
+    <select id="selectTopMenuList" resultType="com.kfp.aams.menu.dto.MenuDto">
+        SELECT T1.PGM_NO        AS pgmNo
+             , T1.PGM_ID        AS pgmId
+             , T1.PGM_NM        AS pgmNm
+             , T1.PGM_GO        AS pgmGo
+             , T1.PARENT_PGM    AS parentPgm
+             , T1.PGM_KIND_CODE AS pgmKindCode
+             , T1.SORT_ORDER    AS sortOrder
+             , T1.UPD_ID        AS updId
+          FROM FW_PGM_MST T1
+             , FW_ROLE_PGM T2
+             , FW_ROLE_MEMB  T3
+             , FW_USER_MST T4
+         WHERE T1.PGM_NO = T2.PGM_NO
+           AND T2.ROLE_NO = T3.ROLE_NO
+           AND T3.MEMB_CODE1 = T4.CORP_GR
+           AND T4.USER_ID = #{userId}
+           AND T4.USER_NM = #{userNm}
+           AND T1.PGM_KIND_CODE = 'M'
+           AND T1.PARENT_PGM = '00000'
+           AND T1.MENU_USE_YN = 'Y'
+           AND T1.PGM_USE_YN = 'Y'
+           AND UPPER(NVL(T1.PGM_ID, ' ')) NOT IN ('W_FW_VERSION_MANAGE', 'W_PBDUPDATE')
+           AND NVL(T1.PGM_NM, ' ') != '프레임관리'
+         ORDER BY SORT_ORDER
+    </select>
+
+    <!-- 2. Side Navigation Menu List -->
+    <select id="selectSideMenuList" resultType="com.kfp.aams.menu.dto.MenuDto">
+        SELECT t1.PGM_NO        AS pgmNo
+             , t1.PGM_NM        AS pgmNm
+             , t1.PGM_ID        AS pgmId
+             , t1.PGM_GO        AS pgmGo
+             , t1.PARENT_PGM    AS parentPgm
+             , t1.PGM_KIND_CODE AS pgmKindCode
+             , t1.SORT_ORDER    AS sortOrder
+             , t1.TREE_LEVEL    AS treeLevel
+             , t1.TREE_LINE     AS treeLine
+             , t1.FULLPGM       AS fullpgm
+             , t1.FULLPGM1      AS fullpgm1
+             , t1.FULLPGM2      AS fullpgm2
+          FROM FW_PGM_MST t1
+             , ( select t2.PGM_NO
+                  from FW_ROLE_PGM T2
+                     , FW_ROLE_MEMB  T3
+                     , FW_USER_MST T4
+                 WHERE T2.ROLE_NO = T3.ROLE_NO
+                   AND T3.MEMB_CODE1 = T4.CORP_GR
+                   AND T4.USER_ID = #{userId}
+                   AND T4.USER_NM = #{userNm}
+                ) t2
+         WHERE t1.PGM_NO = t2.PGM_NO
+           and t1.PGM_KIND_CODE IN ('M', 'P')
+           AND t1.MENU_USE_YN = 'Y'
+           AND t1.PGM_USE_YN = 'Y'
+           AND t1.PARENT_PGM != '00000'
+           AND UPPER(NVL(t1.PGM_ID, ' ')) NOT IN ('W_FW_VERSION_MANAGE', 'W_PBDUPDATE')
+         START WITH t1.PGM_NO = #{pgmNo}
+        CONNECT BY PRIOR t1.PGM_NO = t1.PARENT_PGM
+         ORDER SIBLINGS BY NVL(t1.SORT_ORDER, 0)
+    </select>
+
+    <!-- 3. Get Menu Info by PGM_ID -->
+    <select id="selectMenuByPgmId" resultType="com.kfp.aams.menu.dto.MenuDto">
+        SELECT PGM_NO        AS pgmNo
+             , PGM_ID        AS pgmId
+             , PGM_NM        AS pgmNm
+             , PGM_GO        AS pgmGo
+             , FULLPGM       AS fullpgm
+             , FULLPGM1      AS fullpgm1
+             , FULLPGM2      AS fullpgm2
+          FROM FW_PGM_MST
+         WHERE UPPER(PGM_ID) = UPPER(#{pgmId})
+           AND ROWNUM = 1
+    </select>
+
+    <!-- 4. Select All Programs for Global Search -->
+    <select id="selectAllMenuList" resultType="com.kfp.aams.menu.dto.MenuDto">
+        SELECT T1.PGM_NO        AS pgmNo
+             , T1.PGM_ID        AS pgmId
+             , T1.PGM_NM        AS pgmNm
+             , T1.PGM_GO        AS pgmGo
+             , T1.PARENT_PGM    AS parentPgm
+             , T1.PGM_KIND_CODE AS pgmKindCode
+             , T1.SORT_ORDER    AS sortOrder
+             , T1.FULLPGM       AS fullpgm
+             , T1.FULLPGM1      AS fullpgm1
+             , T1.FULLPGM2      AS fullpgm2
+          FROM FW_PGM_MST t1
+             , FW_ROLE_PGM T2
+             , FW_ROLE_MEMB  T3
+             , FW_USER_MST T4
+         WHERE T1.PGM_NO = T2.PGM_NO
+           AND T2.ROLE_NO = T3.ROLE_NO
+           AND T3.MEMB_CODE1 = T4.CORP_GR
+           AND T4.USER_ID = #{userId}
+           AND T4.USER_NM = #{userNm}
+           AND T1.PGM_KIND_CODE = 'P'
+           AND T1.MENU_USE_YN = 'Y'
+           AND T1.PGM_USE_YN = 'Y'
+           AND UPPER(NVL(T1.PGM_ID, ' ')) NOT IN ('W_FW_VERSION_MANAGE', 'W_PBDUPDATE')
+           AND NVL(T1.FULLPGM, ' ') NOT LIKE '%프레임관리%'
+         ORDER BY NVL(T1.SORT_ORDER, 0), T1.PGM_GO
+    </select>
+
+    <!-- 5. Select Permitted Program List for View Access Control -->
+    <select id="selectPermittedPgmList" resultType="com.kfp.aams.menu.dto.MenuDto">
+        SELECT DISTINCT
+               t1.PGM_NO        AS pgmNo
+             , t1.PGM_ID        AS pgmId
+             , t1.PGM_NM        AS pgmNm
+             , t1.PGM_GO        AS pgmGo
+          FROM FW_PGM_MST t1
+             , FW_ROLE_PGM T2
+             , FW_ROLE_MEMB  T3
+             , FW_USER_MST T4
+         WHERE T1.PGM_NO = T2.PGM_NO
+           AND T2.ROLE_NO = T3.ROLE_NO
+           AND T3.MEMB_CODE1 = T4.CORP_GR
+           AND T4.USER_ID = #{userId}
+           <if test="userNm != null and userNm != ''">
+           AND T4.USER_NM = #{userNm}
+           </if>
+           AND T1.PGM_USE_YN = 'Y'
+    </select>
+
+</mapper>

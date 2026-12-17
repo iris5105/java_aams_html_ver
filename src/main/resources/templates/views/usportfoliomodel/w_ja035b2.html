@@ -1,0 +1,1146 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<!--
+    W_JA035B2: 해외 파생 PORT 매매관리 (사무관리 > US Portfolio Model > USPM)
+    DataWindow:
+      - dw_c: dc_ymd (영업일자)
+      - dw_list: d_ja035b2 (해외파생 매매내역)
+-->
+<div class="view-container layout-single ja035b2-container layout-mobile-stack-container" th:fragment="ja035b2View" style="display: flex; flex-direction: column; height: 100%; width: 100%; overflow: hidden; background: #fff; position: relative;">
+
+    <!-- 1. Top Action Control Bar -->
+    <div class="view-toolbar">
+        <div class="toolbar-left">
+            <div th:replace="~{fragments/tab_header :: toolbarButtons}"></div>
+        </div>
+        <div th:replace="~{fragments/tab_header :: toolbarBreadcrumb}"></div>
+    </div>
+
+    <!-- 2. Sub Filter Bar: 영업일자 -->
+    <div class="filter-bar">
+        <div class="filter-left">
+            <div th:replace="~{fragments/filter/dc_ymd :: filter(label='영업일자')}"></div>
+        </div>
+    </div>
+
+    <!-- 3. 메인 그리드 섹션 (단일 그리드 wt_list 표준 구조) -->
+    <section class="grid-section" aria-label="해외파생 매매내역 목록">
+        <div class="grid-table-wrapper">
+            <div id="gridJa035b2" class="tabulator-aams-grid"></div>
+        </div>
+    </section>
+
+    <script th:inline="javascript">
+    (function () {
+        var currentScript = document.currentScript;
+        var currentPane = currentScript ? (currentScript.closest('.tab-pane') || currentScript.closest('.view-container')) : null;
+        if (!currentPane) currentPane = document.querySelector('.tab-pane.active') || document;
+
+        var isInitialized = false;
+        var gridList = null;
+        var curMaxTrSeq = 0;
+        var initialTrDates = /*[[${trDates}]]*/ [];
+
+        // 파워빌더 dw_list::ue_dddw_retrieve 연동 DDDW 옵션 캐시
+        const dddwOptionsMap = {
+            tr_cd: [],
+            currency: [],
+            gyulje_jm_cd: []
+        };
+
+        /**
+         * PowerBuilder dw_list::ue_dddw_retrieve Event Integration
+         * Corresponds to dw_list::ue_dddw_retrieve in w_ja035b2.srw:
+         *   1. F_DDDWCTL (THIS, 'tr_cd', gaa.corp_gr, '', 1, "tr_cd in (select tr_cd from szx1pt where obj_id='W_JA035B2')")
+         *   2. F_DDDWCTL (THIS, 'currency', gaa.corp_gr, '', 1, "")
+         *   3. F_DDDWCTL (THIS, 'gyulje_jm_cd', gaa.corp_gr, '', 1, "")
+         */
+        function ue_dddw_retrieve(corpGr) {
+            var targetCorpGr = corpGr || (window.resolveCorpGr ? window.resolveCorpGr(currentPane) : "");
+
+            return f_dddwctl.retrieveMultiple({
+                tr_cd:        ['tr_cd', targetCorpGr, '', 1, "tr_cd in (select tr_cd from szx1pt where obj_id='W_JA035B2')"],
+                currency:     ['currency', targetCorpGr, '', 1, ""],
+                gyulje_jm_cd: ['gyulje_jm_cd', targetCorpGr, '', 1, ""]
+            }).then(function (results) {
+                dddwOptionsMap.tr_cd = results.tr_cd || [];
+                dddwOptionsMap.currency = results.currency || [];
+                dddwOptionsMap.gyulje_jm_cd = results.gyulje_jm_cd || [];
+
+                if (gridList) {
+                    if (typeof gridList.reformat === 'function') gridList.reformat();
+                    gridList.redraw(true);
+                }
+            }).catch(function (err) {
+                console.warn('[Ja035b2] DDDW retrieve warning:', err);
+            });
+        }
+
+        function getDddwLabel(dddwKey, codeVal) {
+            return f_dddwctl.getLabel(dddwOptionsMap, dddwKey, codeVal);
+        }
+
+        function getDddwOptions(dddwKey) {
+            return f_dddwctl.getOptions(dddwOptionsMap, dddwKey);
+        }
+
+        function markRowUpdated(cell) {
+            if (!cell) return;
+            var row = cell.getRow();
+            var data = row.getData();
+            if (data && !data.isSummaryRow) {
+                if (!data.isNew) {
+                    data.isUpdated = true;
+                    data.rowStatus = "U";
+                }
+            }
+        }
+
+        // ==========================================
+        // 1. 그리드 초기화
+        // ==========================================
+        function initGrid() {
+            var gridEl = currentPane.querySelector('#gridJa035b2');
+            if (!gridEl) return;
+
+            gridList = new Tabulator(gridEl, {
+                height: "100%",
+                layout: "fitDataFill",
+                selectableRows: 1,
+                editTriggerEvent: "click",
+                headerSort: false,
+                placeholder: "조회된 내역이 없습니다.",
+                rowFormatter: function (row) {
+                    var data = row.getData();
+                    if (data && data.isSummaryRow) {
+                        row.getElement().classList.add("aams-summary-row");
+                    }
+                },
+                columns: [
+                    {
+                        title: "No.", headerSort: false,
+                        field: "fseq",
+                        width: 45,
+                        hozAlign: "center",
+                        resizable: false,
+                        formatter: function (cell) {
+                            var row = cell.getRow();
+                            var data = row.getData();
+                            if (data && data.isSummaryRow) return "";
+                            return row.getPosition(true) || (row.getIndex() + 1);
+                        }
+                    },
+                    {
+                        title: "펀드번호",
+                        field: "fundCd",
+                        width: 90,
+                        hozAlign: "center",
+                        cssClass: "col-hdr-green",
+                        editor: "input",
+                        editable: function (cell) {
+                            var d = cell.getRow().getData();
+                            return !d.isSummaryRow;
+                        },
+                        cellClick: window.aamsCellEdit,
+                        cellEdited: function (cell) {
+                            markRowUpdated(cell);
+                            onFundCdEdited(cell);
+                        },
+                        formatter: function (cell) {
+                            var d = cell.getRow().getData();
+                            var val = cell.getValue();
+                            if (d && d.isSummaryRow) return val || "";
+                            if (val == null || val === '') return '';
+                            return '<span class="cell-text-green font-bold">' + val + '</span>';
+                        }
+                    },
+                    {
+                        title: "",
+                        field: "p_xx_fund_cd",
+                        width: 36,
+                        minWidth: 36,
+                        maxWidth: 36,
+                        hozAlign: "center",
+                        headerSort: false,
+                        resizable: false,
+                        formatter: function (cell) {
+                            var data = cell.getRow().getData();
+                            if (data && data.isSummaryRow) return "";
+                            var isEnabled = (data.pVisible !== 0 && !data.isDeleted);
+                            var disClass = isEnabled ? "" : "disabled";
+                            return '<button type="button" class="btn-grid-addon btn-search ' + disClass + '" title="펀드코드 검색"><i class="fa-solid fa-magnifying-glass"></i></button>';
+                        },
+                        cellClick: function (e, cell) {
+                            e.stopPropagation();
+                            var row = cell.getRow();
+                            var data = row.getData();
+                            if (data && data.isSummaryRow) return;
+                            if (data.pVisible === 0 || data.isDeleted) {
+                                if (gridList) { gridList.deselectRow(); row.select(); }
+                                return;
+                            }
+                            var curVal = data.fundCd || "";
+                            var corpGr = window.resolveCorpGr ? window.resolveCorpGr(currentPane) : "";
+                            var ymd = window.getFilterYmd ? window.getFilterYmd(currentPane, 'YYYY.MM.DD') : "";
+                            var addWhere = "nvl(HAEJI_YMD, '" + ymd + "') >= '" + ymd + "'";
+
+                            if (window.DynamicCodeSearch && typeof window.DynamicCodeSearch.openModal === 'function') {
+                                window.DynamicCodeSearch.openModal({
+                                    title: "펀드코드 검색",
+                                    columnNm: "rcd",
+                                    seq: 4,
+                                    corpGr: corpGr,
+                                    initialKeyword: curVal,
+                                    addWhere: addWhere,
+                                    onSelect: function (code, name) {
+                                        row.update({
+                                            fundCd: code,
+                                            xxFundCd: name,
+                                            fundNm: name,
+                                            isUpdated: true
+                                        });
+                                        propagateFundCd(row, code, name);
+                                        markRowUpdated(cell);
+                                    }
+                                });
+                            }
+                        }
+                    },
+                    {
+                        title: "펀드명",
+                        field: "xxFundCd",
+                        width: 150,
+                        hozAlign: "left",
+                        headerSort: false,
+                        formatter: function (cell) {
+                            var d = cell.getRow().getData();
+                            if (d && d.isSummaryRow) return "";
+                            return cell.getValue() || "";
+                        }
+                    },
+                    {
+                        title: "거래코드",
+                        field: "trCd",
+                        width: 110,
+                        hozAlign: "center",
+                        headerSort: false,
+                        editor: "list",
+                        editorParams: {
+                            valuesLookup: function () {
+                                return getDddwOptions('tr_cd');
+                            },
+                            autocomplete: false,
+                            clearable: true,
+                            itemFormatter: window.f_dddwctl && typeof window.f_dddwctl.get2ColItemFormatter === 'function'
+                                ? window.f_dddwctl.get2ColItemFormatter('코드', '명칭')
+                                : null
+                        },
+                        editable: function (cell) {
+                            return !cell.getRow().getData().isSummaryRow;
+                        },
+                        cellClick: window.aamsCellEdit,
+                        cellEdited: function (cell) {
+                            markRowUpdated(cell);
+                        },
+                        formatter: function (cell) {
+                            var row = cell.getRow().getData();
+                            if (row && row.isSummaryRow) return "";
+                            var val = (cell.getValue() || "").toString().trim();
+                            if (!val) return "";
+                            return getDddwLabel('tr_cd', val);
+                        }
+                    },
+                    {
+                        title: "종목",
+                        field: "yjCd",
+                        width: 120,
+                        hozAlign: "center",
+                        cssClass: "col-hdr-blue",
+                        editor: "input",
+                        editable: function (cell) {
+                            return !cell.getRow().getData().isSummaryRow;
+                        },
+                        cellClick: window.aamsCellEdit,
+                        cellEdited: function (cell) {
+                            markRowUpdated(cell);
+                            onYjCdEdited(cell);
+                        },
+                        formatter: function (cell) {
+                            var d = cell.getRow().getData();
+                            var val = cell.getValue();
+                            if (d && d.isSummaryRow) return val || "";
+                            if (val == null || val === '') return '';
+                            return '<span class="cell-text-blue font-bold">' + val + '</span>';
+                        }
+                    },
+                    {
+                        title: "",
+                        field: "p_xx_yjCd",
+                        width: 36,
+                        minWidth: 36,
+                        maxWidth: 36,
+                        hozAlign: "center",
+                        headerSort: false,
+                        resizable: false,
+                        formatter: function (cell) {
+                            var data = cell.getRow().getData();
+                            if (data && data.isSummaryRow) return "";
+                            var isEnabled = (data.pVisible !== 0 && !data.isDeleted);
+                            var disClass = isEnabled ? "" : "disabled";
+                            return '<button type="button" class="btn-grid-addon btn-search ' + disClass + '" title="종목 검색"><i class="fa-solid fa-magnifying-glass"></i></button>';
+                        },
+                        cellClick: function (e, cell) {
+                            e.stopPropagation();
+                            var row = cell.getRow();
+                            var data = row.getData();
+                            if (data && data.isSummaryRow) return;
+                            if (data.pVisible === 0 || data.isDeleted) {
+                                if (gridList) { gridList.deselectRow(); row.select(); }
+                                return;
+                            }
+                            var curVal = data.yjCd || "";
+                            var corpGr = window.resolveCorpGr ? window.resolveCorpGr(currentPane) : "";
+
+                            if (window.DynamicCodeSearch && typeof window.DynamicCodeSearch.openModal === 'function') {
+                                window.DynamicCodeSearch.openModal({
+                                    title: "해외파생종목 검색",
+                                    columnNm: "yj_cd",
+                                    corpGr: corpGr,
+                                    seq: 1,
+                                    initialKeyword: curVal,
+                                    onSelect: function (code, name, rowData) {
+                                        row.update({
+                                            yjCd: code,
+                                            xxYjCd: name,
+                                            jmNm: name,
+                                            isUpdated: true
+                                        });
+                                        markRowUpdated(cell);
+
+                                        // 종목 상세 정보 조회 후 단위/행사가격 세팅
+                                        fetch('/api/usportfoliomodel/ja035b2/item-info?corpGr=' + encodeURIComponent(corpGr) + '&jmCd=' + encodeURIComponent(code))
+                                            .then(function (res) { return res.json(); })
+                                            .then(function (info) {
+                                                if (info) {
+                                                    row.update({
+                                                        sym0yaHangsaGa: info.sym0ya_hangsa_ga != null ? info.sym0ya_hangsa_ga : row.getData().sym0yaHangsaGa,
+                                                        unitAek: info.unit_aek != null ? info.unit_aek : (row.getData().unitAek || 1),
+                                                        currency: info.currency || row.getData().currency || 'USD'
+                                                    });
+                                                    recalcRow(row);
+                                                }
+                                            })
+                                            .catch(function (err) {
+                                                console.warn("item-info 조회 오류:", err);
+                                            });
+                                    }
+                                });
+                            }
+                        }
+                    },
+                    {
+                        title: "종목명",
+                        field: "xxYjCd",
+                        width: 180,
+                        hozAlign: "left",
+                        headerSort: false,
+                        formatter: function (cell) {
+                            var d = cell.getRow().getData();
+                            if (d && d.isSummaryRow) return "";
+                            return cell.getValue() || "";
+                        }
+                    },
+                    {
+                        title: "통화",
+                        field: "currency",
+                        width: 70,
+                        hozAlign: "center",
+                        headerSort: false,
+                        editor: "list",
+                        editorParams: {
+                            valuesLookup: function () {
+                                var opts = getDddwOptions('currency');
+                                return (opts && opts.length > 0) ? opts : ["USD", "KRW", "EUR", "JPY", "HKD", "GBP"];
+                            },
+                            autocomplete: false,
+                            clearable: true,
+                            itemFormatter: window.f_dddwctl && typeof window.f_dddwctl.get2ColItemFormatter === 'function'
+                                ? window.f_dddwctl.get2ColItemFormatter('통화', '통화명')
+                                : null
+                        },
+                        editable: function (cell) {
+                            return !cell.getRow().getData().isSummaryRow;
+                        },
+                        cellClick: window.aamsCellEdit,
+                        cellEdited: function (cell) {
+                            markRowUpdated(cell);
+                        }
+                    },
+                    {
+                        title: "포트",
+                        field: "trustee",
+                        width: 70,
+                        hozAlign: "center",
+                        cssClass: "col-hdr-blue",
+                        editor: "input",
+                        editable: function (cell) {
+                            return !cell.getRow().getData().isSummaryRow;
+                        },
+                        cellClick: window.aamsCellEdit,
+                        cellEdited: function (cell) {
+                            markRowUpdated(cell);
+                        },
+                        formatter: function (cell) {
+                            var d = cell.getRow().getData();
+                            var val = cell.getValue();
+                            if (d && d.isSummaryRow) return val || "";
+                            if (val == null || val === '') return '';
+                            return '<span class="cell-text-blue font-bold">' + val + '</span>';
+                        }
+                    },
+                    {
+                        title: "행사가격",
+                        field: "sym0yaHangsaGa",
+                        width: 90,
+                        hozAlign: "right",
+                        headerSort: false,
+                        editor: "input",
+                        editable: function (cell) {
+                            return !cell.getRow().getData().isSummaryRow;
+                        },
+                        cellClick: window.aamsCellEdit,
+                        cellEdited: function (cell) {
+                            markRowUpdated(cell);
+                            recalcRow(cell.getRow());
+                        },
+                        formatter: function (cell) {
+                            var val = cell.getValue();
+                            if (val == null || val === '') return '';
+                            return window.formatNumber ? window.formatNumber(val, 2) : Number(val).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                        }
+                    },
+                    {
+                        title: "수량",
+                        field: "trJusu",
+                        width: 80,
+                        hozAlign: "right",
+                        headerSort: false,
+                        editor: "input",
+                        editable: function (cell) {
+                            return !cell.getRow().getData().isSummaryRow;
+                        },
+                        cellClick: window.aamsCellEdit,
+                        cellEdited: function (cell) {
+                            markRowUpdated(cell);
+                            recalcRow(cell.getRow());
+                        },
+                        formatter: function (cell) {
+                            var val = cell.getValue();
+                            if (val == null || val === '') return '';
+                            var str = window.formatNumber ? window.formatNumber(val, 0) : Number(val).toLocaleString();
+                            if (cell.getRow().getData().isSummaryRow) {
+                                return '<span class="cell-text-blue font-bold">' + str + '</span>';
+                            }
+                            return str;
+                        }
+                    },
+                    {
+                        title: "가격",
+                        field: "trDanga",
+                        width: 95,
+                        hozAlign: "right",
+                        headerSort: false,
+                        editor: "input",
+                        editable: function (cell) {
+                            return !cell.getRow().getData().isSummaryRow;
+                        },
+                        cellClick: window.aamsCellEdit,
+                        cellEdited: function (cell) {
+                            markRowUpdated(cell);
+                            recalcRow(cell.getRow());
+                        },
+                        formatter: function (cell) {
+                            var val = cell.getValue();
+                            if (val == null || val === '') return '';
+                            return window.formatNumber ? window.formatNumber(val, 4) : Number(val).toFixed(4);
+                        }
+                    },
+                    {
+                        title: "약정(명목)금액",
+                        field: "nominalAmt",
+                        width: 110,
+                        hozAlign: "right",
+                        headerSort: false,
+                        formatter: function (cell) {
+                            var val = cell.getValue();
+                            if (val == null || val === '') return '';
+                            var str = window.formatNumber ? window.formatNumber(val, 0) : Number(val).toLocaleString();
+                            if (cell.getRow().getData().isSummaryRow) {
+                                return '<span class="cell-text-blue font-bold">' + str + '</span>';
+                            }
+                            return str;
+                        }
+                    },
+                    {
+                        title: "결제금액",
+                        field: "trAek",
+                        width: 115,
+                        hozAlign: "right",
+                        headerSort: false,
+                        formatter: function (cell) {
+                            var val = cell.getValue();
+                            if (val == null || val === '') return '';
+                            var str = window.formatNumber ? window.formatNumber(val, 2) : Number(val).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                            if (cell.getRow().getData().isSummaryRow) {
+                                return '<span class="cell-text-blue font-bold">' + str + '</span>';
+                            }
+                            return str;
+                        }
+                    },
+                    {
+                        title: "외화수수료",
+                        field: "trCost",
+                        width: 90,
+                        hozAlign: "right",
+                        headerSort: false,
+                        editor: "input",
+                        editable: function (cell) {
+                            return !cell.getRow().getData().isSummaryRow;
+                        },
+                        cellClick: window.aamsCellEdit,
+                        cellEdited: function (cell) {
+                            markRowUpdated(cell);
+                            recalcSummaryRow();
+                        },
+                        formatter: function (cell) {
+                            var val = cell.getValue();
+                            if (val == null || val === '') return '';
+                            var str = window.formatNumber ? window.formatNumber(val, 2) : Number(val).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                            if (cell.getRow().getData().isSummaryRow) {
+                                return '<span class="cell-text-blue font-bold">' + str + '</span>';
+                            }
+                            return str;
+                        }
+                    },
+                    {
+                        title: "거래환율",
+                        field: "transRt",
+                        width: 90,
+                        hozAlign: "right",
+                        headerSort: false,
+                        editor: "input",
+                        editable: function (cell) {
+                            return !cell.getRow().getData().isSummaryRow;
+                        },
+                        cellClick: window.aamsCellEdit,
+                        cellEdited: function (cell) {
+                            markRowUpdated(cell);
+                        },
+                        formatter: function (cell) {
+                            var val = cell.getValue();
+                            if (val == null || val === '') return '';
+                            return window.formatNumber ? window.formatNumber(val, 2) : Number(val).toFixed(2);
+                        }
+                    },
+                    {
+                        title: "결제일자",
+                        field: "gyuljeYmd",
+                        width: 118,
+                        hozAlign: "center",
+                        headerSort: false,
+                        editor: window.aamsDateEditor || "input",
+                        editorParams: { separator: "-" },
+                        editable: function (cell) {
+                            return !cell.getRow().getData().isSummaryRow;
+                        },
+                        formatter: window.aamsDatePickerFormatter,
+                        _calTitle: "결제일자 선택",
+                        _openCalendar: function (e, cell) {
+                            var row = cell.getRow();
+                            if (row.getData().isSummaryRow) return;
+                            var curVal = row.getData().gyuljeYmd || "";
+                            if (window.AamsCalendar && typeof window.AamsCalendar.openDatePicker === 'function') {
+                                window.AamsCalendar.openDatePicker({
+                                    anchorEl: cell.getElement(),
+                                    initialYmd: curVal,
+                                    format: 'dash',
+                                    onSelect: function (selectedYmd) {
+                                        row.update({ gyuljeYmd: selectedYmd });
+                                        markRowUpdated(cell);
+                                    }
+                                });
+                            }
+                        },
+                        cellClick: window.aamsCellEdit,
+                        cellEdited: function (cell) {
+                            if (typeof window.aamsValidateDateCell === 'function') {
+                                window.aamsValidateDateCell(cell, function (c) {
+                                    markRowUpdated(c);
+                                });
+                            } else {
+                                markRowUpdated(cell);
+                            }
+                        }
+                    },
+                    {
+                        title: "결제종목",
+                        field: "gyuljeJmCd",
+                        width: 110,
+                        hozAlign: "center",
+                        headerSort: false,
+                        editor: "list",
+                        editorParams: {
+                            valuesLookup: function () {
+                                return getDddwOptions('gyulje_jm_cd');
+                            },
+                            autocomplete: false,
+                            clearable: true,
+                            itemFormatter: window.f_dddwctl && typeof window.f_dddwctl.get2ColItemFormatter === 'function'
+                                ? window.f_dddwctl.get2ColItemFormatter('코드', '종목명')
+                                : null
+                        },
+                        editable: function (cell) {
+                            return !cell.getRow().getData().isSummaryRow;
+                        },
+                        cellClick: window.aamsCellEdit,
+                        cellEdited: function (cell) {
+                            markRowUpdated(cell);
+                        },
+                        formatter: function (cell) {
+                            var row = cell.getRow().getData();
+                            if (row && row.isSummaryRow) return "";
+                            var val = (cell.getValue() || "").toString().trim();
+                            if (!val) return "";
+                            return getDddwLabel('gyulje_jm_cd', val);
+                        }
+                    },
+                    {
+                        title: "거래단위",
+                        field: "unitAek",
+                        width: 75,
+                        hozAlign: "right",
+                        headerSort: false,
+                        formatter: function (cell) {
+                            var val = cell.getValue();
+                            if (val == null || val === '') return '';
+                            return window.formatNumber ? window.formatNumber(val, 0) : Number(val).toLocaleString();
+                        }
+                    }
+                ]
+            });
+
+            if (typeof window.setupTabulatorRowSelection === 'function') {
+                window.setupTabulatorRowSelection(gridList);
+            }
+        }
+
+        // ==========================================
+        // 2. 행 자동 계산 (수량 * 단가 * 단위 = 결제금액, 명목금액)
+        // ==========================================
+        function recalcRow(row) {
+            if (!row) return;
+            var d = row.getData();
+            if (!d || d.isSummaryRow) return;
+
+            var jusu = parseFloat(d.trJusu) || 0;
+            var danga = parseFloat(d.trDanga) || 0;
+            var unit = parseFloat(d.unitAek) || 1;
+            var hangsa = parseFloat(d.sym0yaHangsaGa) || 0;
+
+            // tr_aek = Math.floor(tr_jusu * tr_danga * unit * 100) / 100
+            var trAek = Math.floor((jusu * danga * unit) * 100) / 100;
+            // nominal_amt = jusu * hangsa * unit
+            var nominalAmt = Math.round(jusu * hangsa * unit);
+
+            row.update({
+                trAek: trAek,
+                nominalAmt: nominalAmt
+            });
+
+            recalcSummaryRow();
+        }
+
+        // ==========================================
+        // 3. Summary 합계 행 동적 재계산
+        // ==========================================
+        function recalcSummaryRow() {
+            if (!gridList) return;
+            var rows = gridList.getRows();
+            var normalRows = rows.filter(function (r) {
+                var d = r.getData();
+                return d && !d.isSummaryRow && !d.isDeleted;
+            });
+            var summaryRow = rows.find(function (r) {
+                var d = r.getData();
+                return d && d.isSummaryRow;
+            });
+
+            if (normalRows.length === 0) {
+                if (summaryRow) summaryRow.delete();
+                return;
+            }
+
+            var sumJusu = 0;
+            var sumNominal = 0;
+            var sumAek = 0;
+            var sumCost = 0;
+
+            normalRows.forEach(function (r) {
+                var d = r.getData();
+                sumJusu += parseFloat(d.trJusu) || 0;
+                sumNominal += parseFloat(d.nominalAmt) || 0;
+                sumAek += parseFloat(d.trAek) || 0;
+                sumCost += parseFloat(d.trCost) || 0;
+            });
+
+            var summaryData = {
+                isSummaryRow: true,
+                fseq: "",
+                fundCd: "합계",
+                trJusu: sumJusu,
+                nominalAmt: sumNominal,
+                trAek: sumAek,
+                trCost: sumCost
+            };
+
+            if (summaryRow) {
+                summaryRow.update(summaryData);
+            } else {
+                gridList.addRow(summaryData, false);
+            }
+        }
+
+        // ==========================================
+        // 4. 종목 및 관리번호 수기 입력 / 팝업 연동
+        // ==========================================
+        function onFundCdEdited(cell) {
+            var row = cell.getRow();
+            var val = (cell.getValue() || "").trim();
+            var corpGr = window.resolveCorpGr ? window.resolveCorpGr(currentPane) : "";
+            var ymd = window.getFilterYmd ? window.getFilterYmd(currentPane, 'YYYY.MM.DD') : "";
+            var addWhere = "nvl(HAEJI_YMD, '" + ymd + "') >= '" + ymd + "'";
+
+            if (!val) {
+                row.update({ xxFundCd: "", fundNm: "" });
+                return;
+            }
+
+            fetch('/api/common/code-search/get?columnNm=rcd&seq=4&corpGr=' + encodeURIComponent(corpGr) + '&code=' + encodeURIComponent(val) + '&addWhere=' + encodeURIComponent(addWhere))
+                .then(function (res) { return res.json(); })
+                .then(function (data) {
+                    if (data && data.code) {
+                        row.update({
+                            fundCd: data.code,
+                            xxFundCd: data.codeName || data.name || '',
+                            fundNm: data.codeName || data.name || '',
+                            isUpdated: true
+                        });
+                        propagateFundCd(row, data.code, data.codeName || data.name || '');
+                        markRowUpdated(cell);
+                    } else {
+                        openFundSearchModal(row, val);
+                    }
+                })
+                .catch(function () {
+                    openFundSearchModal(row, val);
+                });
+        }
+
+        function propagateFundCd(currentRow, newFundCd, newFundNm) {
+            if (!gridList) return;
+            var rows = gridList.getRows();
+            var startIdx = currentRow.getIndex();
+            for (var i = startIdx + 1; i < rows.length; i++) {
+                var r = rows[i];
+                var d = r.getData();
+                if (d && !d.isSummaryRow) {
+                    if (!d.fundCd || d.fundCd === '') {
+                        r.update({ fundCd: newFundCd, xxFundCd: newFundNm, fundNm: newFundNm, isUpdated: true });
+                        var cell = r.getCell ? r.getCell("fundCd") : null;
+                        if (cell) markRowUpdated(cell);
+                    }
+                }
+            }
+        }
+
+        function onYjCdEdited(cell) {
+            var row = cell.getRow();
+            var val = (cell.getValue() || "").trim();
+            var corpGr = window.resolveCorpGr ? window.resolveCorpGr(currentPane) : "";
+            if (!val) {
+                row.update({ xxYjCd: "", jmNm: "" });
+                return;
+            }
+
+            fetch('/api/usportfoliomodel/ja035b2/item-info?corpGr=' + encodeURIComponent(corpGr) + '&jmCd=' + encodeURIComponent(val))
+                .then(function (res) { return res.json(); })
+                .then(function (info) {
+                    if (info && info.yj_cd) {
+                        row.update({
+                            yjCd: info.yj_cd,
+                            xxYjCd: info.xx_yj_cd || '',
+                            jmNm: info.xx_yj_cd || '',
+                            sym0yaHangsaGa: info.sym0ya_hangsa_ga != null ? info.sym0ya_hangsa_ga : row.getData().sym0yaHangsaGa,
+                            unitAek: info.unit_aek != null ? info.unit_aek : (row.getData().unitAek || 1),
+                            currency: info.currency || row.getData().currency || 'USD',
+                            isUpdated: true
+                        });
+                        markRowUpdated(cell);
+                        recalcRow(row);
+                    } else {
+                        openItemSearchModal(row, val);
+                    }
+                })
+                .catch(function () {
+                    openItemSearchModal(row, val);
+                });
+        }
+
+        function openFundSearchModal(rowOrCell, keyword) {
+            var row = (rowOrCell && rowOrCell.getRow) ? rowOrCell.getRow() : rowOrCell;
+            if (!row || (row.getData && row.getData().isSummaryRow)) return;
+            var curVal = (keyword !== undefined && keyword !== null) ? keyword : ((row.getData && row.getData().fundCd) || "");
+            var corpGr = window.resolveCorpGr ? window.resolveCorpGr(currentPane) : "";
+            var ymd = window.getFilterYmd ? window.getFilterYmd(currentPane, 'YYYY.MM.DD') : "";
+            var addWhere = "nvl(HAEJI_YMD, '" + ymd + "') >= '" + ymd + "'";
+
+            if (window.DynamicCodeSearch && typeof window.DynamicCodeSearch.openModal === 'function') {
+                window.DynamicCodeSearch.openModal({
+                    title: "펀드코드 검색",
+                    columnNm: "rcd",
+                    corpGr: corpGr,
+                    seq: 4,
+                    initialKeyword: curVal,
+                    addWhere: addWhere,
+                    onSelect: function (code, name, rowData) {
+                        if (!row) return;
+                        row.update({
+                            fundCd: code,
+                            xxFundCd: name,
+                            fundNm: name,
+                            isUpdated: true
+                        });
+                        propagateFundCd(row, code, name);
+                        var cell = row.getCell ? row.getCell("fundCd") : null;
+                        if (cell) markRowUpdated(cell);
+                    }
+                });
+            }
+        }
+
+        function openItemSearchModal(rowOrCell, keyword) {
+            var row = (rowOrCell && rowOrCell.getRow) ? rowOrCell.getRow() : rowOrCell;
+            if (!row || (row.getData && row.getData().isSummaryRow)) return;
+            var curVal = (keyword !== undefined && keyword !== null) ? keyword : ((row.getData && row.getData().yjCd) || "");
+            var corpGr = window.resolveCorpGr ? window.resolveCorpGr(currentPane) : "";
+
+            if (window.DynamicCodeSearch && typeof window.DynamicCodeSearch.openModal === 'function') {
+                window.DynamicCodeSearch.openModal({
+                    title: "해외파생종목 검색",
+                    columnNm: "yj_cd",
+                    corpGr: corpGr,
+                    seq: 1,
+                    initialKeyword: curVal,
+                    onSelect: function (code, name, rowData) {
+                        if (!row) return;
+                        row.update({
+                            yjCd: code,
+                            xxYjCd: name,
+                            jmNm: name,
+                            isUpdated: true
+                        });
+                        var cell = row.getCell ? row.getCell("yjCd") : null;
+                        if (cell) markRowUpdated(cell);
+
+                        // 종목 상세 정보 조회 후 단위/행사가격 세팅
+                        fetch('/api/usportfoliomodel/ja035b2/item-info?corpGr=' + encodeURIComponent(corpGr) + '&jmCd=' + encodeURIComponent(code))
+                            .then(function (res) { return res.json(); })
+                            .then(function (info) {
+                                if (info) {
+                                    row.update({
+                                        sym0yaHangsaGa: info.sym0ya_hangsa_ga != null ? info.sym0ya_hangsa_ga : row.getData().sym0yaHangsaGa,
+                                        unitAek: info.unit_aek != null ? info.unit_aek : (row.getData().unitAek || 1),
+                                        currency: info.currency || row.getData().currency || 'USD'
+                                    });
+                                    recalcRow(row);
+                                }
+                            })
+                            .catch(function (err) {
+                                console.warn("item-info 조회 오류:", err);
+                            });
+                    }
+                });
+            }
+        }
+
+        // ==========================================
+        // 5. 데이터 조회 (loadData)
+        // ==========================================
+        function loadData() {
+            var corpGr = window.resolveCorpGr ? window.resolveCorpGr(currentPane) : "";
+            var ymd = window.getFilterYmd ? window.getFilterYmd(currentPane) : "";
+
+            if (!corpGr) {
+                if (typeof window.showToast === 'function') window.showToast("회사그룹을 선택하세요.", "warning");
+                return;
+            }
+            if (!ymd) {
+                if (typeof window.showToast === 'function') window.showToast("조회기준일을 입력하세요.", "warning");
+                return;
+            }
+
+            var url = '/api/usportfoliomodel/ja035b2/list?corpGr=' + encodeURIComponent(corpGr) + '&ymd=' + encodeURIComponent(ymd);
+
+            fetch(url)
+                .then(function (res) { return res.json(); })
+                .then(function (data) {
+                    curMaxTrSeq = 0;
+                    if (Array.isArray(data)) {
+                        data.forEach(function (d) {
+                            if (d.trSeq && d.trSeq > curMaxTrSeq) {
+                                curMaxTrSeq = d.trSeq;
+                            }
+                        });
+                    }
+                    if (gridList) {
+                        gridList.setData(data || []).then(function () {
+                            recalcSummaryRow();
+                            var rows = gridList.getRows();
+                            if (rows && rows.length > 0 && !rows[0].getData().isSummaryRow) {
+                                rows[0].select();
+                            }
+                        });
+                    }
+                })
+                .catch(function (err) {
+                    console.error("loadData error:", err);
+                    if (typeof window.showToast === 'function') window.showToast("조회 중 오류가 발생했습니다.", "error");
+                });
+        }
+
+        // ==========================================
+        // 6. 행 추가 / 삭제
+        // ==========================================
+        function addNewRow() {
+            if (!gridList) return;
+            var corpGr = window.resolveCorpGr ? window.resolveCorpGr(currentPane) : "";
+            var ymd = window.getFilterYmd ? window.getFilterYmd(currentPane) : "";
+            curMaxTrSeq++;
+
+            var newRowData = {
+                isNew: true,
+                rowStatus: "C",
+                corpGr: corpGr,
+                trYmd: ymd,
+                trSeq: curMaxTrSeq,
+                trCd: "S10",
+                fundCd: "",
+                xxFundCd: "",
+                fundNm: "",
+                yjCd: "",
+                xxYjCd: "",
+                jmNm: "",
+                currency: "USD",
+                trustee: "",
+                sym0yaHangsaGa: 0,
+                trJusu: 0,
+                trDanga: 0,
+                nominalAmt: 0,
+                trAek: 0,
+                trCost: 0,
+                transRt: 0,
+                gyuljeYmd: ymd,
+                gyuljeJmCd: "",
+                unitAek: 1,
+                pVisible: 1
+            };
+
+            var rows = gridList.getRows();
+            var summaryRow = rows.find(function (r) {
+                var d = r.getData();
+                return d && d.isSummaryRow;
+            });
+
+            var addPromise;
+            if (summaryRow) {
+                addPromise = gridList.addRow(newRowData, true, summaryRow);
+            } else {
+                addPromise = gridList.addRow(newRowData, false);
+            }
+
+            addPromise.then(function (row) {
+                row.select();
+                recalcSummaryRow();
+                var cell = row.getCell("fundCd");
+                if (cell) cell.edit();
+            });
+        }
+
+        function deleteSelectedRow() {
+            if (!gridList) return;
+            var selectedRows = gridList.getSelectedRows();
+            if (!selectedRows || selectedRows.length === 0) {
+                if (typeof window.showToast === 'function') window.showToast("삭제할 행을 선택하세요.", "warning");
+                return;
+            }
+
+            var row = selectedRows[0];
+            var d = row.getData();
+            if (d && d.isSummaryRow) return;
+
+            if (d.isNew) {
+                row.delete().then(function () {
+                    recalcSummaryRow();
+                });
+            } else {
+                d.isDeleted = true;
+                d.rowStatus = "D";
+                row.delete().then(function () {
+                    recalcSummaryRow();
+                });
+            }
+        }
+
+        // ==========================================
+        // 7. 일괄 CUD 저장 (saveData)
+        // ==========================================
+        function saveData() {
+            if (!gridList) return;
+            var corpGr = window.resolveCorpGr ? window.resolveCorpGr(currentPane) : "";
+            var ymd = window.getFilterYmd ? window.getFilterYmd(currentPane) : "";
+
+            if (!corpGr || !ymd) {
+                if (typeof window.showToast === 'function') window.showToast("회사그룹과 기준일자가 필요합니다.", "warning");
+                return;
+            }
+
+            // 날짜 수기 입력 유효성 전수 검증 (규칙 05)
+            if (typeof window.aamsValidateGridDates === 'function') {
+                var dateValid = window.aamsValidateGridDates(gridList, ['gyuljeYmd']);
+                if (!dateValid) return;
+            }
+
+            var allData = gridList.getData();
+            var changeList = [];
+
+            allData.forEach(function (d) {
+                if (d.isSummaryRow) return; // 합계 행 배제 (Zero-Summary-Leakage)
+                if (d.isNew || d.isUpdated || d.isDeleted || d.rowStatus) {
+                    changeList.push(d);
+                }
+            });
+
+            if (changeList.length === 0) {
+                if (typeof window.showToast === 'function') window.showToast("저장할 변경 내역이 없습니다.", "info");
+                return;
+            }
+
+            var saveUrl = '/api/usportfoliomodel/ja035b2/save?corpGr=' + encodeURIComponent(corpGr) + '&ymd=' + encodeURIComponent(ymd);
+
+            fetch(saveUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(changeList)
+            })
+            .then(function (res) { return res.json(); })
+            .then(function (resData) {
+                if (resData && resData.success) {
+                    if (typeof window.showToast === 'function') window.showToast(resData.message || "정상적으로 저장되었습니다.", "success");
+                    if (window.AamsCalendar && typeof window.AamsCalendar.loadHighlightDates === 'function') {
+                        window.AamsCalendar.loadHighlightDates('filterYmd', '/api/usportfoliomodel/ja035b2/dates', corpGr);
+                    }
+                    loadData();
+                } else {
+                    if (typeof window.showToast === 'function') window.showToast((resData && resData.message) || "저장 중 오류가 발생했습니다.", "error");
+                }
+            })
+            .catch(function (err) {
+                console.error("saveData error:", err);
+                if (typeof window.showToast === 'function') window.showToast("저장 처리 중 네트워크 오류가 발생했습니다.", "error");
+            });
+        }
+
+        // ==========================================
+        // 8. 상단 공통 툴바 표준 계약 (규칙 08)
+        // ==========================================
+        function initToolbar() {
+            currentPane.onSearch = function () {
+                loadData();
+            };
+
+            currentPane.onInput = function () {
+                addNewRow();
+            };
+
+            currentPane.onSave = function () {
+                saveData();
+            };
+
+            currentPane.onDelete = function () {
+                deleteSelectedRow();
+            };
+
+            currentPane.onCorpGrChange = function (newCorpGr) {
+                // 회사그룹 변경 시 DDDW 목록 전체 갱신
+                ue_dddw_retrieve();
+                if (window.AamsCalendar && typeof window.AamsCalendar.loadHighlightDates === 'function') {
+                    var targetCorpGr = newCorpGr || (window.resolveCorpGr ? window.resolveCorpGr(currentPane) : '');
+                    window.AamsCalendar.loadHighlightDates('filterYmd', '/api/usportfoliomodel/ja035b2/dates', targetCorpGr);
+                }
+            };
+
+            currentPane.onExcel = function () {
+                if (gridList) {
+                    var ymd = window.getFilterYmd ? window.getFilterYmd(currentPane, 'YYYYMMDD') : 'LIST';
+                    gridList.download("xlsx", "해외파생_매매내역_" + ymd + ".xlsx", { sheetName: "매매내역" });
+                }
+            };
+
+            currentPane.onClear = currentPane.onRefresh = function () {
+                if (gridList) gridList.clearData();
+                curMaxTrSeq = 0;
+                if (typeof window.showToast === 'function') {
+                    window.showToast("화면이 초기화되었습니다.", "info");
+                }
+            };
+        }
+
+        // ==========================================
+        // 10. 단일 진입점 초기화 (startInit)
+        // ==========================================
+        function startInit() {
+            if (isInitialized) return;
+            isInitialized = true;
+
+            initGrid();
+            ue_dddw_retrieve();
+            initToolbar();
+
+            // 기준일자 달력 컴포넌트 초기화 (규칙 09)
+            if (typeof window.initFilterCalendar === 'function') {
+                window.initFilterCalendar(currentPane, {
+                    highlightDates: Array.isArray(initialTrDates) ? initialTrDates : [],
+                    datesApiUrl: '/api/usportfoliomodel/ja035b2/dates',
+                    corpGr: window.resolveCorpGr ? window.resolveCorpGr(currentPane) : '',
+                    historyTitle: '매매내역 존재',
+                    onSelect: function (dateStr) {
+                        // 규칙 08 준수: 날짜 변경 시 자동 조회를 실행하지 않음
+                    }
+                });
+            }
+
+            // 초기 자동 조회 (w_ja035b2 원본 동작)
+            setTimeout(function () {
+                loadData();
+            }, 100);
+        }
+
+        if (document.readyState === "loading") {
+            document.addEventListener("DOMContentLoaded", startInit);
+        } else {
+            startInit();
+        }
+    })();
+    </script>
+</div>
+</html>

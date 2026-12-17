@@ -1,0 +1,365 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.kfp.aams.domain.differentialprofit.mapper.Szze170Mapper">
+
+    <!-- 1. 펀드기본정보 목록 조회 (d_szze170_1.srd) -->
+    <select id="selectList" resultType="com.kfp.aams.domain.differentialprofit.dto.Szze170Dto">
+        SELECT t1.CORP_GR
+             , t1.FUND_CD
+             , t1.FUND_CD                                                      AS orig_fund_cd
+             , t1.FUND_NM
+             , t1.FUND_EFNM
+             , TO_CHAR(t1.FST_SEOLJ_YMD, 'YYYY-MM-DD')                         AS fst_seolj_ymd
+             , t1.SINTAK_GIGAN
+             , TO_CHAR(t1.AF_BOSU_YMD1, 'YYYY-MM-DD')                          AS af_bosu_ymd1
+             , TO_CHAR(t1.AF_GYUL_YMD, 'YYYY-MM-DD')                           AS af_gyul_ymd
+             , TO_CHAR(t1.BF_BOSU_YMD1, 'YYYY-MM-DD')                          AS bf_bosu_ymd1
+             , TO_CHAR(t1.BF_GYUL_YMD, 'YYYY-MM-DD')                           AS bf_gyul_ymd
+             , t1.BOSU_GB
+             , t1.BOSU_GIGAN1
+             , t1.FST_GIJUN_GA
+             , t1.GYUL_GI
+             , t1.SEOLJ_AEK
+             , t1.SEOLJ_JWA
+             , t1.SUTAK_CD
+             , t1.TYPE_GB
+             , t1.UNIT_GB
+             , t1.MOJA_GB
+             , t1.WONBON_AEK
+             , t1.DIST_CALC
+             , t1.TRANS_UNIT
+             , t1.WITAK_GB
+             , t1.BOSUINCHUL_GB
+             , TO_CHAR(t1.HAEJI_YMD, 'YYYY-MM-DD')                             AS haeji_ymd
+             , t1.FUND_SIGA_GB
+             , t1.SAMU_CD
+             , t1.MC_CODE
+             , aams.f_fund_color(t1.CORP_GR, t1.FUND_CD)                       AS fund_color
+             , t1.CONTRACT_AEK
+             , t1.FUND_CURRENCY
+             , 1                                                               AS p_visible
+             , CASE WHEN t1.FST_SEOLJ_YMD &lt; f_workdate(t1.CORP_GR) THEN 1
+                    ELSE 0
+               END                                                             AS row_protect
+             , aams.f_date_color(t1.AF_GYUL_YMD)                               AS text_af_gyul
+             , aams.f_date_color(t1.BF_GYUL_YMD)                               AS text_bf_gyul
+             , aams.f_date_color(t1.AF_BOSU_YMD1)                              AS text_af_bosu
+             , aams.f_date_color(t1.BF_BOSU_YMD1)                              AS text_bf_bosu
+             , t1.KUKJE_GB
+             , t1.SANGJ_GB
+          FROM aams.SZM0FD t1
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.MU_CODE IS NULL
+         ORDER BY aams.f_fund_sort(t1.CORP_GR, t1.FUND_CD)
+    </select>
+
+    <!-- 2. 신규 펀드코드 채번 (w_szze170.srw ue_insertstart) -->
+    <select id="selectMaxFundCdNum" resultType="java.lang.Long">
+        SELECT NVL(MAX(f_num(FUND_CD)), #{minCode}) + 10
+          FROM aams.SZM0FD t1
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.FUND_CD &gt; TO_CHAR(#{minCode})
+    </select>
+
+    <!-- 3. 시리즈 기본값 조회 -->
+    <select id="selectSeriesDefaults" resultType="java.util.HashMap">
+        SELECT SINTAK_GIGAN AS sintakGigan
+             , BOSU_GB      AS bosuGb
+             , BOSU_GIGAN   AS bosuGigan
+          FROM aams.SZX0SE t1
+         WHERE t1.CORP_GR   = #{corpGr}
+           AND t1.SERIES_GB = #{seriesGb}
+         FETCH FIRST 1 ROWS ONLY
+    </select>
+
+    <!-- 4. Multi Class 하위 펀드코드 접미사 ASCII 조회 -->
+    <select id="selectNextMcFundSuffixAscii" resultType="java.lang.Integer">
+        SELECT ASCII(NVL(MAX(SUBSTR(FUND_CD, LENGTH(FUND_CD), 1)), '0'))
+          FROM aams.SZM0FD t1
+         WHERE t1.CORP_GR = #{corpGr}
+           AND t1.FUND_CD LIKE SUBSTR(#{mcCode}, 1, LENGTH(#{mcCode}) - 1) || '%'
+    </select>
+
+    <!-- 5. 일수 계산 -->
+    <select id="selectDaysBetween" resultType="java.lang.Integer">
+        SELECT F_DAYS(
+                   TO_DATE(REGEXP_REPLACE(#{fromYmd}, '[^0-9]', ''), 'YYYYMMDD'),
+                   TO_DATE(REGEXP_REPLACE(#{toYmd}, '[^0-9]', ''), 'YYYYMMDD')
+               )
+          FROM DUAL
+    </select>
+
+    <!-- 6. SZM0FD 등록 -->
+    <insert id="insertSzm0fd">
+        INSERT INTO aams.SZM0FD (
+               CORP_GR
+             , FUND_CD
+             , FUND_NM
+             , FUND_EFNM
+             , FST_SEOLJ_YMD
+             , SINTAK_GIGAN
+             , AF_BOSU_YMD1
+             , AF_GYUL_YMD
+             , BF_BOSU_YMD1
+             , BF_GYUL_YMD
+             , BOSU_GB
+             , BOSU_GIGAN1
+             , FST_GIJUN_GA
+             , GYUL_GI
+             , SEOLJ_AEK
+             , SEOLJ_JWA
+             , SUTAK_CD
+             , TYPE_GB
+             , UNIT_GB
+             , MOJA_GB
+             , WONBON_AEK
+             , DIST_CALC
+             , TRANS_UNIT
+             , WITAK_GB
+             , BOSUINCHUL_GB
+             , HAEJI_YMD
+             , FUND_SIGA_GB
+             , SAMU_CD
+             , MC_CODE
+             , CONTRACT_AEK
+             , FUND_CURRENCY
+             , KUKJE_GB
+             , SANGJ_GB
+             , LOW_APPLY
+             , SEOLJ_G
+             , SEOLJ_T
+             , HAEJI_G
+             , HAEJI_T
+             , HAEJI_G3
+             , HAEJI_T3
+        ) VALUES (
+               #{corpGr, jdbcType=VARCHAR}
+             , #{fundCd, jdbcType=VARCHAR}
+             , #{fundNm, jdbcType=VARCHAR}
+             , #{fundEfnm, jdbcType=VARCHAR}
+             , CASE WHEN #{fstSeoljYmd, jdbcType=VARCHAR} IS NOT NULL AND #{fstSeoljYmd, jdbcType=VARCHAR} != ''
+                    THEN TO_DATE(REGEXP_REPLACE(#{fstSeoljYmd, jdbcType=VARCHAR}, '[^0-9]', ''), 'YYYYMMDD')
+                    ELSE NULL
+               END
+             , #{sintakGigan, jdbcType=NUMERIC}
+             , CASE WHEN #{afBosuYmd1, jdbcType=VARCHAR} IS NOT NULL AND #{afBosuYmd1, jdbcType=VARCHAR} != ''
+                    THEN TO_DATE(REGEXP_REPLACE(#{afBosuYmd1, jdbcType=VARCHAR}, '[^0-9]', ''), 'YYYYMMDD')
+                    ELSE NULL
+               END
+             , CASE WHEN #{afGyulYmd, jdbcType=VARCHAR} IS NOT NULL AND #{afGyulYmd, jdbcType=VARCHAR} != ''
+                    THEN TO_DATE(REGEXP_REPLACE(#{afGyulYmd, jdbcType=VARCHAR}, '[^0-9]', ''), 'YYYYMMDD')
+                    ELSE NULL
+               END
+             , CASE WHEN #{bfBosuYmd1, jdbcType=VARCHAR} IS NOT NULL AND #{bfBosuYmd1, jdbcType=VARCHAR} != ''
+                    THEN TO_DATE(REGEXP_REPLACE(#{bfBosuYmd1, jdbcType=VARCHAR}, '[^0-9]', ''), 'YYYYMMDD')
+                    ELSE NULL
+               END
+             , CASE WHEN #{bfGyulYmd, jdbcType=VARCHAR} IS NOT NULL AND #{bfGyulYmd, jdbcType=VARCHAR} != ''
+                    THEN TO_DATE(REGEXP_REPLACE(#{bfGyulYmd, jdbcType=VARCHAR}, '[^0-9]', ''), 'YYYYMMDD')
+                    ELSE NULL
+               END
+             , #{bosuGb, jdbcType=VARCHAR}
+             , #{bosuGigan1, jdbcType=NUMERIC}
+             , #{fstGijunGa, jdbcType=NUMERIC}
+             , NVL(#{gyulGi, jdbcType=NUMERIC}, 1)
+             , #{seoljAek, jdbcType=NUMERIC}
+             , #{seoljJwa, jdbcType=NUMERIC}
+             , #{sutakCd, jdbcType=VARCHAR}
+             , #{typeGb, jdbcType=VARCHAR}
+             , NVL(#{unitGb, jdbcType=VARCHAR}, '1')
+             , NVL(#{mojaGb, jdbcType=VARCHAR}, '1')
+             , #{wonbonAek, jdbcType=NUMERIC}
+             , #{distCalc, jdbcType=VARCHAR}
+             , #{transUnit, jdbcType=NUMERIC}
+             , NVL(#{witakGb, jdbcType=VARCHAR}, '1')
+             , NVL(#{bosuinchulGb, jdbcType=VARCHAR}, '2')
+             , CASE WHEN #{haejiYmd, jdbcType=VARCHAR} IS NOT NULL AND #{haejiYmd, jdbcType=VARCHAR} != ''
+                    THEN TO_DATE(REGEXP_REPLACE(#{haejiYmd, jdbcType=VARCHAR}, '[^0-9]', ''), 'YYYYMMDD')
+                    ELSE NULL
+               END
+             , NVL(#{fundSigaGb, jdbcType=VARCHAR}, 'Y')
+             , NVL(#{samuCd, jdbcType=VARCHAR}, '80005')
+             , #{mcCode, jdbcType=VARCHAR}
+             , #{contractAek, jdbcType=NUMERIC}
+             , NVL(#{fundCurrency, jdbcType=VARCHAR}, 'KRW')
+             , NVL(#{kukjeGb, jdbcType=VARCHAR}, '1')
+             , NVL(#{sangjGb, jdbcType=VARCHAR}, 'B')
+             , NVL(#{lowApply, jdbcType=VARCHAR}, '2')
+             , NVL(#{seoljG, jdbcType=VARCHAR}, '1')
+             , NVL(#{seoljT, jdbcType=VARCHAR}, '1')
+             , NVL(#{haejiG, jdbcType=VARCHAR}, '1')
+             , NVL(#{haejiT, jdbcType=VARCHAR}, '1')
+             , NVL(#{haejiG3, jdbcType=VARCHAR}, '1')
+             , NVL(#{haejiT3, jdbcType=VARCHAR}, '1')
+        )
+    </insert>
+
+    <!-- 7. SZM0FD 수정 -->
+    <update id="updateSzm0fd">
+        UPDATE aams.SZM0FD
+           SET FUND_CD       = #{fundCd, jdbcType=VARCHAR}
+             , FUND_NM       = #{fundNm, jdbcType=VARCHAR}
+             , FUND_EFNM     = #{fundEfnm, jdbcType=VARCHAR}
+             , SINTAK_GIGAN  = #{sintakGigan, jdbcType=NUMERIC}
+             , AF_BOSU_YMD1  = CASE WHEN #{afBosuYmd1, jdbcType=VARCHAR} IS NOT NULL AND #{afBosuYmd1, jdbcType=VARCHAR} != ''
+                                    THEN TO_DATE(REGEXP_REPLACE(#{afBosuYmd1, jdbcType=VARCHAR}, '[^0-9]', ''), 'YYYYMMDD')
+                                    ELSE NULL
+                               END
+             , AF_GYUL_YMD   = CASE WHEN #{afGyulYmd, jdbcType=VARCHAR} IS NOT NULL AND #{afGyulYmd, jdbcType=VARCHAR} != ''
+                                    THEN TO_DATE(REGEXP_REPLACE(#{afGyulYmd, jdbcType=VARCHAR}, '[^0-9]', ''), 'YYYYMMDD')
+                                    ELSE NULL
+                               END
+             , BF_BOSU_YMD1  = CASE WHEN #{bfBosuYmd1, jdbcType=VARCHAR} IS NOT NULL AND #{bfBosuYmd1, jdbcType=VARCHAR} != ''
+                                    THEN TO_DATE(REGEXP_REPLACE(#{bfBosuYmd1, jdbcType=VARCHAR}, '[^0-9]', ''), 'YYYYMMDD')
+                                    ELSE NULL
+                               END
+             , BF_GYUL_YMD   = CASE WHEN #{bfGyulYmd, jdbcType=VARCHAR} IS NOT NULL AND #{bfGyulYmd, jdbcType=VARCHAR} != ''
+                                    THEN TO_DATE(REGEXP_REPLACE(#{bfGyulYmd, jdbcType=VARCHAR}, '[^0-9]', ''), 'YYYYMMDD')
+                                    ELSE NULL
+                               END
+             , BOSU_GB       = #{bosuGb, jdbcType=VARCHAR}
+             , BOSU_GIGAN1   = #{bosuGigan1, jdbcType=NUMERIC}
+             , FST_GIJUN_GA  = #{fstGijunGa, jdbcType=NUMERIC}
+             , SEOLJ_AEK     = #{seoljAek, jdbcType=NUMERIC}
+             , SEOLJ_JWA     = #{seoljJwa, jdbcType=NUMERIC}
+             , SUTAK_CD      = #{sutakCd, jdbcType=VARCHAR}
+             , TYPE_GB       = #{typeGb, jdbcType=VARCHAR}
+             , UNIT_GB       = #{unitGb, jdbcType=VARCHAR}
+             , MOJA_GB       = #{mojaGb, jdbcType=VARCHAR}
+             , WONBON_AEK    = #{wonbonAek, jdbcType=NUMERIC}
+             , DIST_CALC     = #{distCalc, jdbcType=VARCHAR}
+             , TRANS_UNIT    = #{transUnit, jdbcType=NUMERIC}
+             , BOSUINCHUL_GB = #{bosuinchulGb, jdbcType=VARCHAR}
+             , SAMU_CD       = #{samuCd, jdbcType=VARCHAR}
+             , MC_CODE       = #{mcCode, jdbcType=VARCHAR}
+             , CONTRACT_AEK  = #{contractAek, jdbcType=NUMERIC}
+             , FUND_CURRENCY = #{fundCurrency, jdbcType=VARCHAR}
+         WHERE CORP_GR = #{corpGr, jdbcType=VARCHAR}
+           AND FUND_CD = NVL(#{origFundCd, jdbcType=VARCHAR}, #{fundCd, jdbcType=VARCHAR})
+    </update>
+
+    <!-- 8. SZM0FD 삭제 -->
+    <delete id="deleteSzm0fd">
+        DELETE FROM aams.SZM0FD
+         WHERE CORP_GR = #{corpGr}
+           AND FUND_CD = #{fundCd}
+    </delete>
+
+    <!-- 9. 신규 등록 후 연관 테이블 생성 -->
+    <delete id="deleteSzm0gi">
+        DELETE FROM aams.SZM0GI
+         WHERE CORP_GR = #{corpGr}
+           AND FUND_CD = #{fundCd}
+    </delete>
+
+    <insert id="insertSzm0gi">
+        INSERT INTO aams.SZM0GI
+        VALUES (
+               #{corpGr, jdbcType=VARCHAR}
+             , #{fundCd, jdbcType=VARCHAR}
+             , 1
+             , TO_DATE(REGEXP_REPLACE(#{bfGyulYmd, jdbcType=VARCHAR}, '[^0-9]', ''), 'YYYYMMDD')
+             , TO_DATE(REGEXP_REPLACE(#{afGyulYmd, jdbcType=VARCHAR}, '[^0-9]', ''), 'YYYYMMDD')
+             , #{ilsu, jdbcType=NUMERIC}
+             , NULL
+             , NULL
+             , NULL
+             , NULL
+             , NULL
+             , '0'
+        )
+    </insert>
+
+    <insert id="insertSzm0fdExcode">
+        INSERT INTO aams.SZM0FD_EXCODE
+        VALUES (
+               #{corpGr, jdbcType=VARCHAR}
+             , #{fundCd, jdbcType=VARCHAR}
+             , NULL
+             , NULL
+             , 'KRZ'
+             , SUBSTR(F_SAFE_NEW(#{corpGr, jdbcType=VARCHAR}, '', 'U'), 1, 10)
+             , NULL
+             , 'K5'
+             , 'N'
+             , 'Y'
+             , NULL
+             , '1'
+             , 'N'
+             , NULL
+             , NULL
+             , NULL
+             , NULL
+             , NULL
+             , NULL
+             , NULL
+             , NULL
+             , NULL
+             , NULL
+        )
+    </insert>
+
+    <insert id="insertSzm1fd">
+        INSERT INTO aams.SZM1FD (
+               CORP_GR
+             , FUND_CD
+        ) VALUES (
+               #{corpGr, jdbcType=VARCHAR}
+             , #{fundCd, jdbcType=VARCHAR}
+        )
+    </insert>
+
+    <insert id="insertSzm0fdJa">
+        INSERT INTO aams.SZM0FD_JA (
+               CORP_GR
+             , FUND_CD
+             , MG_UY_YN
+        ) VALUES (
+               #{corpGr, jdbcType=VARCHAR}
+             , #{fundCd, jdbcType=VARCHAR}
+             , 'Y'
+        )
+    </insert>
+
+    <!-- 10. 삭제/코드변경 시 연관 테이블 정리 -->
+    <delete id="deleteCascadeTable">
+        <choose>
+            <when test="tableName == 'SZM0GI'">DELETE FROM aams.SZM0GI WHERE CORP_GR = #{corpGr} AND FUND_CD = #{fundCd}</when>
+            <when test="tableName == 'SKT0BN'">DELETE FROM aams.SKT0BN WHERE CORP_GR = #{corpGr} AND TR_CD = 'A11' AND FUND_CD = #{fundCd}</when>
+            <when test="tableName == 'SKT5BN'">DELETE FROM aams.SKT5BN WHERE CORP_GR = #{corpGr} AND TR_CD = 'A11' AND FUND_CD = #{fundCd}</when>
+            <when test="tableName == 'SZX0BS'">DELETE FROM aams.SZX0BS WHERE CORP_GR = #{corpGr} AND FUND_CD = #{fundCd}</when>
+            <when test="tableName == 'SKM0BT'">DELETE FROM aams.SKM0BT WHERE CORP_GR = #{corpGr} AND FUND_CD = #{fundCd} AND YMD = TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')</when>
+            <when test="tableName == 'SKM5BT'">DELETE FROM aams.SKM5BT WHERE CORP_GR = #{corpGr} AND FUND_CD = #{fundCd} AND YMD = TO_DATE(REGEXP_REPLACE(#{ymd}, '[^0-9]', ''), 'YYYYMMDD')</when>
+            <when test="tableName == 'SZT0FD'">DELETE FROM aams.SZT0FD WHERE CORP_GR = #{corpGr} AND FUND_CD = #{fundCd}</when>
+            <when test="tableName == 'SZM0FD_EXCODE'">DELETE FROM aams.SZM0FD_EXCODE WHERE CORP_GR = #{corpGr} AND FUND_CD = #{fundCd}</when>
+            <when test="tableName == 'SZM1FD'">DELETE FROM aams.SZM1FD WHERE CORP_GR = #{corpGr} AND FUND_CD = #{fundCd}</when>
+            <when test="tableName == 'SZM0FD_JA'">DELETE FROM aams.SZM0FD_JA WHERE CORP_GR = #{corpGr} AND FUND_CD = #{fundCd}</when>
+            <when test="tableName == 'SAT0BN'">DELETE FROM aams.SAT0BN WHERE CORP_GR = #{corpGr} AND FUND_CD = #{fundCd}</when>
+            <when test="tableName == 'SJM0SM_MC'">DELETE FROM aams.SJM0SM_MC WHERE CORP_GR = #{corpGr} AND FUND_CD = #{fundCd}</when>
+            <when test="tableName == 'SJX0PF'">DELETE FROM aams.SJX0PF WHERE CORP_GR = #{corpGr} AND FUND_CD = #{fundCd}</when>
+        </choose>
+    </delete>
+
+    <delete id="deleteSjm0smMcByMcCode">
+        DELETE FROM aams.SJM0SM_MC
+         WHERE CORP_GR = #{corpGr}
+           AND MC_CODE = #{mcCode}
+    </delete>
+
+    <update id="updateChildFundCd">
+        <choose>
+            <when test="tableName == 'SZM0GI'">UPDATE aams.SZM0GI SET FUND_CD = #{newFundCd} WHERE CORP_GR = #{corpGr} AND FUND_CD = #{oldFundCd}</when>
+            <when test="tableName == 'SZM0FD_EXCODE'">UPDATE aams.SZM0FD_EXCODE SET FUND_CD = #{newFundCd} WHERE CORP_GR = #{corpGr} AND FUND_CD = #{oldFundCd}</when>
+            <when test="tableName == 'SZM1FD'">UPDATE aams.SZM1FD SET FUND_CD = #{newFundCd} WHERE CORP_GR = #{corpGr} AND FUND_CD = #{oldFundCd}</when>
+            <when test="tableName == 'SZM0FD_JA'">UPDATE aams.SZM0FD_JA SET FUND_CD = #{newFundCd} WHERE CORP_GR = #{corpGr} AND FUND_CD = #{oldFundCd}</when>
+            <when test="tableName == 'SZX0BS'">UPDATE aams.SZX0BS SET FUND_CD = #{newFundCd} WHERE CORP_GR = #{corpGr} AND FUND_CD = #{oldFundCd}</when>
+            <when test="tableName == 'SKM5BT'">UPDATE aams.SKM5BT SET FUND_CD = #{newFundCd} WHERE CORP_GR = #{corpGr} AND FUND_CD = #{oldFundCd}</when>
+            <when test="tableName == 'SKM0BT'">UPDATE aams.SKM0BT SET FUND_CD = #{newFundCd} WHERE CORP_GR = #{corpGr} AND FUND_CD = #{oldFundCd}</when>
+            <when test="tableName == 'SKT5BN'">UPDATE aams.SKT5BN SET FUND_CD = #{newFundCd} WHERE CORP_GR = #{corpGr} AND FUND_CD = #{oldFundCd}</when>
+            <when test="tableName == 'SKT0BN'">UPDATE aams.SKT0BN SET FUND_CD = #{newFundCd} WHERE CORP_GR = #{corpGr} AND FUND_CD = #{oldFundCd}</when>
+            <when test="tableName == 'SJM0SM_MC'">UPDATE aams.SJM0SM_MC SET FUND_CD = #{newFundCd} WHERE CORP_GR = #{corpGr} AND FUND_CD = #{oldFundCd}</when>
+        </choose>
+    </update>
+
+</mapper>
